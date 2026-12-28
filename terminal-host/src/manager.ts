@@ -14,7 +14,7 @@ import {
   type WriteParams,
   type WriteResult,
 } from './protocol.js';
-import { defaultShell, resolveExecutable, shellCandidates, validateCwd } from './shell.js';
+import { defaultShell, resolveExecutable, shellCandidates, shellLaunchArgs, validateCwd } from './shell.js';
 import { Session } from './session.js';
 import type { PtyFactory } from './pty/node-pty.js';
 
@@ -116,10 +116,11 @@ export class SessionManager {
 
     const shell = await this.resolveShell(params.shell);
     const cwd = await validateCwd(params.cwd ?? process.cwd());
-    const args = params.args ?? [];
-    if (!Array.isArray(args) || args.some((arg) => typeof arg !== 'string')) {
+    const requestedArgs = params.args ?? [];
+    if (!Array.isArray(requestedArgs) || requestedArgs.some((arg) => typeof arg !== 'string')) {
       throw new HostError('INVALID_PARAMS', 'args must be an array of strings');
     }
+    const args = shellLaunchArgs(shell, requestedArgs);
 
     const env: Record<string, string> = {};
     for (const [key, value] of Object.entries(process.env)) {

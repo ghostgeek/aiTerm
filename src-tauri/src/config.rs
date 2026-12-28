@@ -5,7 +5,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 const MAX_CONFIG_BYTES: usize = 512 * 1024;
 const ALLOWED_KINDS: [&str; 4] = ["layout", "settings", "workspaces", "conversations"];
@@ -24,12 +24,7 @@ pub struct ConfigStore {
 
 impl ConfigStore {
     pub fn from_app(app: &AppHandle) -> Result<Self, ApiError> {
-        let root = app.path().app_config_dir().map_err(|error| {
-            ApiError::new(
-                "CONFIG_DIR_UNAVAILABLE",
-                format!("failed to locate config dir: {error}"),
-            )
-        })?;
+        let root = crate::storage::config_dir(app)?;
         Ok(Self { root })
     }
 

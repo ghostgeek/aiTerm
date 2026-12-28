@@ -34,6 +34,18 @@ export function shellCandidates(preferred: string | undefined, platform: NodeJS.
   return [...new Set(candidates)];
 }
 
+export function shellLaunchArgs(shell: string, args: string[], platform: NodeJS.Platform = process.platform): string[] {
+  if (
+    platform !== 'darwin'
+    || path.posix.basename(shell) !== 'zsh'
+    || args.includes('-l')
+    || args.includes('--login')
+  ) {
+    return args;
+  }
+  return ['-l', ...args];
+}
+
 export async function validateCwd(cwd: string): Promise<string> {
   const resolved = path.resolve(cwd);
   try {

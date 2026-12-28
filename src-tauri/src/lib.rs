@@ -4,6 +4,7 @@ mod config;
 mod error;
 mod job;
 mod sessions;
+mod storage;
 
 use bridge::{EventSink, LaunchConfig, TerminalBridge};
 use serde_json::Value;
@@ -162,7 +163,7 @@ pub fn run() {
                 app: app.handle().clone(),
             });
             let mut launch = LaunchConfig::from_resource_dir(resource_dir);
-            if let Ok(log_dir) = app.path().app_log_dir() {
+            if let Ok(log_dir) = storage::log_dir(app.handle()) {
                 if fs::create_dir_all(&log_dir).is_ok() {
                     launch.log_file = Some(log_dir.join("terminal-host.log"));
                 }
