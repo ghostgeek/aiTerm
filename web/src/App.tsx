@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { AboutDialog } from './components/AboutDialog';
 import { DiagnosticsDialog } from './components/DiagnosticsDialog';
 import { SettingsDialog } from './components/SettingsDialog';
 import { Workspace } from './components/Workspace';
@@ -18,6 +19,7 @@ import {
   removeConversationPreference,
   updateConversationPreference,
   type CliSessionSummary,
+  type CliConversationDragPayload,
   type ConversationPreferencePatch,
   type ConversationsDocument,
   type ManagedCliSession,
@@ -131,6 +133,7 @@ export function App() {
   const [loaded, setLoaded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
   const [workspaceDialog, setWorkspaceDialog] = useState<{
     workspace: WorkspaceRecord | null;
     suggestedName: string;
@@ -164,7 +167,6 @@ export function App() {
     addTerminal: () => {},
     closeActiveTab: () => {},
   });
-
   settingsRef.current = settings;
   conversationsRef.current = conversations;
   hostRef.current = host;
@@ -663,6 +665,7 @@ export function App() {
     options?: {
       title?: string;
       cliConversationId?: string | null;
+      dockZone?: DockZone;
     },
   ): Promise<void> => {
     const workspace = workspacesRef.current.find(
@@ -690,6 +693,10 @@ export function App() {
     const requestedPane = targetPaneId
       ? findPane(currentLayout.root, targetPaneId)
       : null;
+    if (options?.dockZone !== undefined && targetPaneId && !requestedPane) {
+      showToast('目标窗格已关闭，请重新拖放会话');
+      return;
+    }
     const paneId = requestedPane?.id
       ?? currentLayout.activePaneId
       ?? listPanes(currentLayout.root)[0]?.id
@@ -714,11 +721,33 @@ export function App() {
       showToast(added.error ?? '无法创建终端');
       return;
     }
+    let nextRoot = added.root;
+    let nextActivePaneId = added.paneId;
+    if (
+      options?.dockZone
+      && options.dockZone !== 'center'
+      && added.paneId
+    ) {
+      const docked = dockTab(
+        added.root,
+        newTab.id,
+        added.paneId,
+        options.dockZone,
+        () => createId('pane'),
+        () => createId('split'),
+      );
+      if (!docked.ok || !docked.root) {
+        showToast(docked.error ?? '无法分屏打开智能体会话');
+        return;
+      }
+      nextRoot = docked.root;
+      nextActivePaneId = docked.activePaneId;
+    }
     commitGlobalLayout({
       ...currentLayout,
       version: 2,
-      root: added.root,
-      activePaneId: added.paneId,
+      root: nextRoot,
+      activePaneId: nextActivePaneId,
     });
     activateWorkspace(workspaceId);
     setFitSignal((value) => value + 1);
@@ -1046,6 +1075,10 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
+        if (showAbout) {
+          setShowAbout(false);
+          return;
+        }
         if (showSettings) {
           setShowSettings(false);
           return;
@@ -1066,6 +1099,7 @@ export function App() {
       if (
         showSettings
         || showDiagnostics
+        || showAbout
         || workspaceDialog
         || pendingDeleteWorkspace
         || pendingDeleteConversation
@@ -1092,6 +1126,7 @@ export function App() {
   }, [
     pendingDeleteConversation,
     pendingDeleteWorkspace,
+    showAbout,
     showDiagnostics,
     showSettings,
     workspaceDialog,
@@ -1141,6 +1176,43 @@ export function App() {
     }
   }
 
+  const dropConversationIntoPane = (
+    payload: CliConversationDragPayload,
+    targetPaneId: string,
+    zone: DockZone,
+  ): void => {
+    const session = managedConversations.find((item) => (
+      item.provider === payload.provider && item.externalId === payload.externalId
+    ));
+    if (!session) {
+      showToast('历史会话已不可用，请刷新后重试');
+      return;
+    }
+    patchConversation(session, { lastOpenedAt: new Date().toISOString() });
+    const existing = listTabs(layoutRef.current.root).find(({ tab }) => (
+      tab.profile === session.provider
+      && tab.cliConversationId === session.externalId
+    ));
+    if (existing) {
+      if (existing.pane.id === targetPaneId && zone === 'center') {
+        activateTab(existing.pane.id, existing.tab.id);
+      } else {
+        dockGlobalTab(existing.tab.id, targetPaneId, zone);
+      }
+      return;
+    }
+    const workspaceId = activeWorkspaceIdRef.current;
+    if (!workspaceId) {
+      showToast('请先新建工作区');
+      return;
+    }
+    void openTerminal(workspaceId, session.provider, targetPaneId, {
+      title: session.displayTitle,
+      cliConversationId: session.externalId,
+      dockZone: zone,
+    });
+  };
+
   const retryHost = async (): Promise<void> => {
     if (retryingHost) {
       return;
@@ -1167,25 +1239,29 @@ export function App() {
   return (
     <main className="app">
       <header className="toolbar">
-        <strong className="brand">aiTerm</strong>
-        <div className="toolbar-group">
+        <div className="menubar-actions" aria-label="应用菜单">
           <button
-            className="toolbar-button toolbar-button--primary"
+            className="toolbar-button"
             type="button"
-            title="在当前工作区新建终端（Ctrl/Cmd+Shift+T）"
-            onClick={addActiveTerminal}
-            disabled={!activeWorkspace || isLimitReached}
+            onClick={() => setShowAbout(true)}
           >
-            新建终端
+            关于
           </button>
-          {activeWorkspace ? (
-            <span
-              className="current-workspace"
-              title={activeWorkspace.directory ?? '未选择目录，将使用默认启动目录'}
-            >
-              新终端目录：{activeWorkspace.name}
-            </span>
-          ) : null}
+          <button
+            className="toolbar-button"
+            type="button"
+            title="设置（Ctrl/Cmd+Shift+,）"
+            onClick={() => setShowSettings(true)}
+          >
+            设置
+          </button>
+          <button
+            className="toolbar-button"
+            type="button"
+            onClick={() => setShowDiagnostics(true)}
+          >
+            诊断
+          </button>
         </div>
         <div className="toolbar-spacer" />
         <span className="session-count">
@@ -1201,21 +1277,6 @@ export function App() {
             {retryingHost ? '正在重试…' : '重试 host'}
           </button>
         ) : null}
-        <button
-          className="toolbar-button"
-          type="button"
-          title="设置（Ctrl/Cmd+Shift+,）"
-          onClick={() => setShowSettings(true)}
-        >
-          设置
-        </button>
-        <button
-          className="toolbar-button"
-          type="button"
-          onClick={() => setShowDiagnostics(true)}
-        >
-          诊断
-        </button>
         {hostText ? <span className="status" title={hostText}>{hostText}</span> : null}
       </header>
 
@@ -1305,6 +1366,7 @@ export function App() {
                 onSessionChange={updateTabSession}
                 isTabOpen={isTabOpen}
                 onDockTab={dockGlobalTab}
+                onDropConversation={dropConversationIntoPane}
                 onResizeSplit={resizeSplit}
                 onResizeEnd={finishResize}
                 onOpenSettings={() => setShowSettings(true)}
@@ -1367,6 +1429,7 @@ export function App() {
           {toast}
         </div>
       ) : null}
+      {showAbout ? <AboutDialog onClose={() => setShowAbout(false)} /> : null}
       {showSettings ? (
         <SettingsDialog
           settings={settings}

@@ -43,6 +43,12 @@ export type ConversationPreferencePatch = Partial<Pick<
 
 export const MAX_CONVERSATION_PREFERENCES = 2_000;
 export const MAX_CONVERSATION_ALIAS_LENGTH = 100;
+export const CLI_CONVERSATION_DRAG_TYPE = 'application/x-aiterm-cli-conversation';
+
+export interface CliConversationDragPayload {
+  provider: CliConversationProvider;
+  externalId: string;
+}
 
 export function createEmptyConversationsDocument(): ConversationsDocument {
   return {

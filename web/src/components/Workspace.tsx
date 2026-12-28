@@ -14,9 +14,15 @@ import {
 } from '../layout/geometry';
 import {
   cliToolForProfile,
+  isCliConversationProvider,
+  isSafeCliConversationId,
   profileDisplayName,
   profileGlyph,
 } from '../cliTools';
+import {
+  CLI_CONVERSATION_DRAG_TYPE,
+  type CliConversationDragPayload,
+} from '../conversations';
 import {
   adjustAdjacentSizes,
   listPanes,
@@ -44,19 +50,32 @@ interface WorkspaceProps {
   onSessionChange: (tabId: string, sessionId: string | null) => void;
   isTabOpen: (tabId: string) => boolean;
   onDockTab: (tabId: string, targetPaneId: string, zone: DockZone) => void;
+  onDropConversation: (
+    payload: CliConversationDragPayload,
+    targetPaneId: string,
+    zone: DockZone,
+  ) => void;
   onResizeSplit: (splitId: string, sizes: number[]) => void;
   onResizeEnd: () => void;
   onOpenSettings: () => void;
 }
 
-interface DragState {
+interface TabDragState {
+  kind: 'tab';
   tabId: string;
   sourcePaneId: string;
 }
 
+interface ConversationDragState {
+  kind: 'conversation';
+}
+
+type DragState = TabDragState | ConversationDragState;
+
 interface DropPreview {
   paneId: string;
   zone: DockZone;
+  kind: DragState['kind'];
 }
 
 interface TabRuntime {
@@ -85,7 +104,7 @@ const DOCK_LABELS: Record<DockZone, string> = {
   right: '停靠到右侧',
   top: '停靠到上方',
   bottom: '停靠到下方',
-  center: '合并到此面板',
+  center: '合并为标签',
 };
 
 export function Workspace({
@@ -102,6 +121,7 @@ export function Workspace({
   onSessionChange,
   isTabOpen,
   onDockTab,
+  onDropConversation,
   onResizeSplit,
   onResizeEnd,
   onOpenSettings,
@@ -164,8 +184,17 @@ export function Workspace({
         setDropPreview(null);
       }
     };
+    const onDragEnd = (): void => {
+      if (dragRef.current) {
+        clearDrag();
+      }
+    };
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener('dragend', onDragEnd);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('dragend', onDragEnd);
+    };
   }, []);
 
   const updateTabRuntime = (tabId: string, state: PaneState, meta: string): void => {
@@ -201,7 +230,7 @@ export function Workspace({
   const getDropTarget = (
     clientX: number,
     clientY: number,
-  ): DropPreview | null => {
+  ): { paneId: string; zone: DockZone } | null => {
     const canvas = canvasRef.current;
     if (!canvas) {
       return null;
@@ -209,6 +238,22 @@ export function Workspace({
     const bounds = canvas.getBoundingClientRect();
     if (bounds.width <= 0 || bounds.height <= 0) {
       return null;
+    }
+    const drag = dragRef.current;
+    const targetStrip = document
+      .elementFromPoint(clientX, clientY)
+      ?.closest<HTMLElement>('[data-pane-drop-tabs]');
+    const stripPaneId = targetStrip?.dataset.paneDropTabs;
+    if (
+      targetStrip
+      && canvas.contains(targetStrip)
+      && stripPaneId
+      && paneMap.has(stripPaneId)
+    ) {
+      if (drag?.kind === 'tab' && drag.sourcePaneId === stripPaneId) {
+        return null;
+      }
+      return { paneId: stripPaneId, zone: 'center' };
     }
     const x = (clientX - bounds.left) / bounds.width;
     const y = (clientY - bounds.top) / bounds.height;
@@ -233,8 +278,7 @@ export function Workspace({
       distances.sort((left, right) => left.distance - right.distance);
       const nearest = distances[0];
       const zone = nearest && nearest.distance <= 0.25 ? nearest.zone : 'center';
-      const drag = dragRef.current;
-      if (drag?.sourcePaneId === pane.paneId) {
+      if (drag?.kind === 'tab' && drag.sourcePaneId === pane.paneId) {
         const sourcePane = paneMap.get(drag.sourcePaneId);
         if (!sourcePane || sourcePane.tabs.length <= 1 || zone === 'center') {
           return null;
@@ -246,17 +290,27 @@ export function Workspace({
   };
 
   const onCanvasDragOver = (event: ReactDragEvent<HTMLDivElement>): void => {
-    if (!dragRef.current) {
+    const isConversationDrag = Array.from(event.dataTransfer.types)
+      .includes(CLI_CONVERSATION_DRAG_TYPE);
+    if (!dragRef.current && isConversationDrag) {
+      setDragState({ kind: 'conversation' });
+    }
+    const drag = dragRef.current;
+    if (!drag) {
       return;
     }
     event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
+    event.dataTransfer.dropEffect = drag.kind === 'conversation' ? 'copy' : 'move';
     const target = getDropTarget(event.clientX, event.clientY);
     setDropPreview((previous) => {
-      if (previous?.paneId === target?.paneId && previous?.zone === target?.zone) {
+      if (
+        previous?.paneId === target?.paneId
+        && previous?.zone === target?.zone
+        && previous?.kind === drag.kind
+      ) {
         return previous;
       }
-      return target;
+      return target ? { ...target, kind: drag.kind } : null;
     });
   };
 
@@ -270,10 +324,23 @@ export function Workspace({
 
   const onCanvasDrop = (event: ReactDragEvent<HTMLDivElement>): void => {
     event.preventDefault();
-    const drag = dragRef.current;
+    const drag = dragRef.current ?? (
+      Array.from(event.dataTransfer.types).includes(CLI_CONVERSATION_DRAG_TYPE)
+        ? { kind: 'conversation' as const }
+        : null
+    );
     const target = getDropTarget(event.clientX, event.clientY);
+    const conversation = drag?.kind === 'conversation'
+      ? parseConversationDragPayload(event.dataTransfer.getData(CLI_CONVERSATION_DRAG_TYPE))
+      : null;
     clearDrag();
     if (!drag || !target) {
+      return;
+    }
+    if (drag.kind === 'conversation') {
+      if (conversation) {
+        onDropConversation(conversation, target.paneId, target.zone);
+      }
       return;
     }
     if (drag.sourcePaneId === target.paneId && target.zone === 'center') {
@@ -416,7 +483,14 @@ export function Workspace({
             >
               <div className={`pane-frame${paneActive ? ' pane-frame--active' : ''}`}>
                 <header className="pane-header">
-                  <div className="workspace-tab-strip" role="tablist" aria-label="终端标签">
+                  <div
+                    className="workspace-tab-strip"
+                    role="tablist"
+                    aria-label="终端标签"
+                    data-pane-drop-tabs={pane.id}
+                    data-drop-active={dropPreview?.paneId === pane.id && dropPreview.zone === 'center'}
+                    title="将会话拖到标签栏可合并为标签页"
+                  >
                     {pane.tabs.map((tab) => {
                       const tabActive = pane.activeTabId === tab.id;
                       const runtime = tabRuntime[tab.id] ?? DEFAULT_RUNTIME;
@@ -445,7 +519,7 @@ export function Workspace({
                               event.preventDefault();
                               return;
                             }
-                            const nextDrag = { tabId: tab.id, sourcePaneId: pane.id };
+                            const nextDrag = { kind: 'tab' as const, tabId: tab.id, sourcePaneId: pane.id };
                             setDragState(nextDrag);
                             event.dataTransfer.effectAllowed = 'move';
                             event.dataTransfer.setData('text/plain', tab.id);
@@ -668,14 +742,46 @@ export function Workspace({
               },
               dropPreview.zone,
             ))}
+            data-drag-kind={dropPreview.kind}
             aria-hidden="true"
           >
-            <span>{DOCK_LABELS[dropPreview.zone]}</span>
+            <span>{dropPreviewLabel(dropPreview.kind, dropPreview.zone)}</span>
           </div>
         ) : null}
       </div>
     </div>
   );
+}
+
+function dropPreviewLabel(kind: DragState['kind'], zone: DockZone): string {
+  if (kind === 'conversation') {
+    return zone === 'center'
+      ? '作为标签打开'
+      : '打开并分屏 · ' + DOCK_LABELS[zone];
+  }
+  return DOCK_LABELS[zone];
+}
+
+function parseConversationDragPayload(value: string): CliConversationDragPayload | null {
+  try {
+    const candidate: unknown = JSON.parse(value);
+    if (typeof candidate !== 'object' || candidate === null) {
+      return null;
+    }
+    const payload = candidate as Record<string, unknown>;
+    if (
+      !isCliConversationProvider(payload.provider)
+      || !isSafeCliConversationId(payload.externalId)
+    ) {
+      return null;
+    }
+    return {
+      provider: payload.provider,
+      externalId: payload.externalId,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function rectStyle(rect: LayoutRect): CSSProperties {
@@ -720,10 +826,10 @@ function dockOverlayRect(rect: LayoutRect, zone: DockZone): LayoutRect {
     };
   }
   return {
-    x: rect.x + rect.width * 0.18,
-    y: rect.y + rect.height * 0.18,
-    width: rect.width * 0.64,
-    height: rect.height * 0.64,
+    x: rect.x + rect.width * 0.04,
+    y: rect.y + rect.height * 0.01,
+    width: rect.width * 0.92,
+    height: rect.height * 0.14,
   };
 }
 

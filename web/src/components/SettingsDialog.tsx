@@ -178,7 +178,7 @@ export function SettingsDialog({
                 />
                 <span>系统通知</span>
               </label>
-              <small>CLI 需要授权、回答或任务完成时，在窗口未激活时调用操作系统通知。</small>
+              <small>CLI 需要授权、回答、任务完成或出错时，在窗口未激活或 CLI 所在标签页不在前台时调用操作系统通知。</small>
             </div>
           </div>
           <footer className="dialog-actions">

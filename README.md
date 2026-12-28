@@ -8,9 +8,13 @@ aiTerm 是一个基于 Tauri 2 的多终端桌面客户端原型。当前仓库�
 - React 19 + xterm 6：左侧工作区新增/编辑/删除与目录选择，右键或空状态页动态启动普通终端、Claude/Codex 及本机已检测到的 OpenCode/Gemini/Aider/Qwen/Qoder/Goose/Crush/Amp/Cursor Agent 终端；工作区切换只改变新终端目录，所有工作区的会话同时显示在右侧全局会话区；新会话默认以 Tab 打开，跨工作区 Tab 可混合并拖拽到左右/上下边缘分屏；每个 Tab 自带重启/关闭按钮；空/缺失快照启动不打开终端，真正退出后重新打开先恢复上次全局布局，并按 `tab.id` 作为 `sessionKey` attach 存活 host 的原会话、用 snapshot 恢复终端画面，未命中时才创建新 PTY。
 - 本机 CLI 发现：Rust `discover_cli_tools` 只接受固定目录中的安全命令名，只读扫描 `PATH`/Windows `PATHEXT`/Unix 可执行位，不执行任何候选；Qoder 使用官方命令 `qodercn`，兼容官方安装脚本和 npm 全局安装；窗口重新聚焦/可见时静默刷新。前端只持久化目录 profile，不保存任意命令。Tauri 主窗口关闭 `dragDropEnabled`，避免 WebView2 文件拖放处理器拦截 HTML5 Tab 拖拽。
 - CLI 历史会话管理：左侧工作区下方按当前目录只读发现 Claude、Codex、OpenCode 原生会话，支持搜索、刷新、别名、置顶与隐藏；点击会话会激活已打开 Tab，或在右侧新建 PTY 并执行 Provider 原生 resume 命令继续对话。`conversations.json` 只保存应用内偏好，不保存对话正文；永久删除仅在 Codex/OpenCode 提供官方命令时开放并需二次确认，Claude 不提供删除入口。
-- 托盘、关闭与单实例：主窗口关闭按钮/`Alt+F4` 仅隐藏到系统托盘，`terminal-host` 与终端继续后台运行；托盘左键/双击或菜单“显示 aiTerm”恢复主窗口，菜单“退出 aiTerm”才真正退出。退出时前端最多等待 1.5 秒刷写配置，Rust 2 秒 watchdog 兜底，随后只 detach 本地 IPC，保留运行中的 `terminal-host` 与 PTY，重新打开时按 `sessionKey` 恢复真实会话；`tauri-plugin-single-instance` 确保托盘隐藏期间重复启动只唤醒已有主窗口。主窗口 capability 仅保留 `core:default`。
+- 托盘、关闭与单实例：主窗口关闭按钮/`Alt+F4` 仅隐藏到系统托盘，`terminal-host` 与终端继续后台运行；托盘左键/双击或菜单“显示 aiTerm”恢复主窗口，菜单“退出 aiTerm”才真正退出。退出时前端最多等待 1.5 秒刷写配置，Rust 2 秒 watchdog 兜底，随后只 detach 本地 IPC，保留运行中的 `terminal-host` 与 PTY，重新打开时按 `sessionKey` 恢复真实会话；`tauri-plugin-single-instance` 确保托盘隐藏期间重复启动只唤醒已有主窗口。主窗口 capability 仅保留 `core:default` 与通知插件的最小权限（权限检查、权限申请、发送通知）。
+- CLI 系统通知：实时解析终端 OSC 7501、OSC 9（忽略 `9;4;...` 进度）、OSC 777 与 BEL，设置项“系统通知”默认开启；窗口未激活或来源 Tab 不在前台时，授权/回答/完成/出错/显式提醒会调用 Tauri notification 插件发送系统通知。通知文本清洗并截断，按通知键 5 秒、按会话 1.5 秒去重；snapshot 回放不触发通知，权限或发送失败只记录诊断错误。Kitty OSC 99 与“UI 退出后仅持久 host 存活”场景暂不支持。
+- 运行中重装/卸载：Windows NSIS 安装/卸载前钩子按安装目录路径检测 aiTerm、后台 Node/terminal-host 与 OpenConsole 等进程；交互模式提示重新安装/卸载会关闭应用及后台终端会话，确认后终止并等待退出（上限 8 秒），静默模式自动执行，无法关闭时中止并显示明确错误。该处理避免 `node.exe`、node-pty `.node` 与 ConPTY 文件被占用导致的安装失败，且不会按 `node.exe` 名称误杀用户其他 Node 进程。32 位 NSIS 在 64 位 Windows 上通过 `$WINDIR\Sysnative\...\powershell.exe` 调用 64 位 PowerShell，确保能读取并终止 64 位 aiTerm/Node 进程。
 - `TerminalRegistry`：全局事件路由、pre-attach、512 KB/64 条写队列、快照恢复、快照解析期输入闸门、`finalSeq` 对齐、ACK 聚合和退出墓碑；TerminalPane 在稳定平铺层按 `tabId` 挂载，拖拽分屏和切换工作区不重建 xterm/PTY。
 - 设置与诊断：默认 shell/cwd、字体、主题、滚动缓冲、自动 GPU/强制 DOM；`workspaces.json` v2 保存工作区和唯一全局布局快照，`conversations.json` v1 保存 CLI 会话偏好，兼容合并 v1 工作区快照与旧 `layout.json`，支持 `.bak` 备份与损坏隔离；删除工作区保留运行会话并标记为未分组；诊断不包含终端正文。会话默认容量 16、可配置至 64，不设产品级 4 会话上限。
+
+- 智能体会话拖放：将已打开的 CLI 会话标签拖到窗格边缘即可分屏，拖到其他窗格的标签栏可合并回标签页；左侧历史会话也可直接拖入窗格，按放置位置作为标签打开或分屏打开，已打开的会话会复用原终端。
 
 ## 环境要求
 
@@ -48,7 +52,7 @@ $env:Path="C:\Users\Administrator\.cargo\bin;$env:Path"
 npm run build:installer
 ```
 
-产物位于 `src-tauri/target/release/bundle/nsis/aiTerm_0.1.0_x64-setup.exe`，本机测试包同步到 `release/aiTerm_0.1.0_x64-setup.exe`；构建过程会先把 Node 24、`terminal-host`、`node-pty` 与当前架构的 ConPTY 组件 staging 到 `src-tauri/runtime/`。
+产物位于 `src-tauri/target/release/bundle/nsis/aiTerm_0.1.2_x64-setup.exe`，本机测试包同步到 `release/aiTerm_0.1.2_x64-setup.exe`；构建过程会先把 Node 24、`terminal-host`、`node-pty` 与当前架构的 ConPTY 组件 staging 到 `src-tauri/runtime/`。
 
 开发模式启动：
 
@@ -74,11 +78,11 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## 当前边界
 
-- 已验证 Windows 10 x64 build `19045` 上的真实 ConPTY、9 会话并发、UTF-8、resize、PowerShell 和 50 次创建/关闭循环；当前自动化测试为 terminal-host 31 项、前端 52 项、Rust 24 项，UI 可继续动态新增和关闭终端，不存在固定四窗格限制。
-- 全局会话区、跨工作区 Tab、Tab 拖拽分屏、每个 Tab 内重启/关闭、空快照零终端启动、非空快照启动自动恢复、持久 host 重连、退出后真实会话恢复（`sessionId` 不变、snapshot 恢复且未命中回退新建）、系统托盘关闭隐藏/显示/真正退出、单实例唤醒、OpenCode 等 CLI 动态发现与启动、CLI 历史会话原生恢复已完成代码与自动化验证；此前 release 构建通过 WebView2 端到端烟雾（OpenCode 发现并实际执行、HTML5 拖拽事件形成双窗格）。托盘图标/菜单、关闭隐藏、退出后真实会话恢复、单实例唤醒，以及安装包内真实 Claude/Codex/OpenCode 历史会话恢复与官方删除、原生鼠标拖拽手感、目录选择、中文 IME 和 WebGL 回退仍需做 Windows 人工烟雾验收，macOS Apple Silicon 尚未验证。
+- 已验证 Windows 10 x64 build `19045` 上的真实 ConPTY、9 会话并发、UTF-8、resize、PowerShell 和 50 次创建/关闭循环；当前自动化测试为 terminal-host 31 项、前端 79 项、Rust 24 项，UI 可继续动态新增和关闭终端，不存在固定四窗格限制。
+- 全局会话区、跨工作区 Tab、Tab 拖拽分屏、每个 Tab 内重启/关闭、空快照零终端启动、非空快照启动自动恢复、持久 host 重连、退出后真实会话恢复（`sessionId` 不变、snapshot 恢复且未命中回退新建）、系统托盘关闭隐藏/显示/真正退出、单实例唤醒、OpenCode 等 CLI 动态发现与启动、CLI 历史会话原生恢复、CLI 系统通知和 NSIS 运行中重装清理已完成代码与自动化验证；32 位 NSIS 钩子已用真实 64 位 Node 进程验证（安装目录内进程被关闭、目录外进程不受影响）。此前 release 构建通过 WebView2 端到端烟雾（OpenCode 发现并实际执行、HTML5 拖拽事件形成双窗格）。托盘图标/菜单、关闭隐藏、退出后真实会话恢复、单实例唤醒，以及安装包内真实 Claude/Codex/OpenCode 历史会话恢复与官方删除、原生鼠标拖拽手感、目录选择、中文 IME、WebGL 回退、Windows/macOS 系统通知和完整安装包运行中重装/卸载仍需做人工烟雾验收，macOS Apple Silicon 尚未验证。
 - Windows 10 x64 最低基线已定版为 1903+；1809 不再作为支持或验收项。当前尚未在 macOS Apple Silicon 上验收。
 - 尚未完成 IME/DPI、TUI、长时间稳定性、stdio 兼容路径 Job Object 后代进程清理、持久 host 异常残留与 P0 性能门槛测量。
-- 当前 NSIS 安装器已随包 Node 24、`terminal-host`、`node-pty` 1.1.0 与 ConPTY 组件并完成运行时 staging；安装器尚未签名，仅适合本机测试，安装/卸载自动化验收仍待补充。
-- 最新本机测试安装包：`release/aiTerm_0.1.0_x64-setup.exe`，26,775,437 字节，SHA-256 `AE1C36FBF50CBAD774EF84A499A928E4D2FBC3FE88E722C7A5E804125BD9FBA3`。
+- 当前 NSIS 安装器已随包 Node 24、`terminal-host`、`node-pty` 1.1.0 与 ConPTY 组件，并包含安装/卸载前运行中进程清理钩子；安装器尚未签名，仅适合本机测试。已通过 32 位 NSIS 钩子真实进程烟雾（安装目录内 64 位 Node 被关闭、目录外 Node 不受影响），完整 UI/后台 host、取消确认与失败中止场景仍待人工安装卸载烟雾验收。
+- 最新本机测试安装包：`release/aiTerm_0.1.2_x64-setup.exe`，26,947,287 字节，SHA-256 `79197217285C69F99397FD8F2945593C0B87510DE759FD39FD3E10EE26A63208`。
 - CLI 自动发现只覆盖应用进程继承的 `PATH`（Windows 同时按 `PATHEXT` 匹配）；若 CLI 安装后未进入当前用户/进程 `PATH`，需修正 PATH 并重启应用后才能检测。Windows 上默认 shell 与检测使用同一继承环境，CLI 启动命令由 shell 解析。
 - 设计基线见 `docs/multi-terminal-client-production-design.md`，开发计划见 `docs/development-plan.md`，本机证据见 `docs/perf/0.1.0/p0/`。

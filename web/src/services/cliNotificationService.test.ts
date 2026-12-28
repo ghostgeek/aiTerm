@@ -110,42 +110,36 @@ describe('shouldSendCliNotification', () => {
   it('respects the setting and foreground state', () => {
     expect(shouldSendCliNotification({
       enabled: false,
-      priority: 'attention',
       tabForeground: false,
       windowForeground: false,
     })).toBe(false);
 
     expect(shouldSendCliNotification({
       enabled: true,
-      priority: 'attention',
       tabForeground: true,
       windowForeground: true,
     })).toBe(false);
 
     expect(shouldSendCliNotification({
       enabled: true,
-      priority: 'attention',
       tabForeground: false,
       windowForeground: true,
     })).toBe(true);
 
     expect(shouldSendCliNotification({
       enabled: true,
-      priority: 'attention',
       tabForeground: true,
       windowForeground: false,
     })).toBe(true);
 
     expect(shouldSendCliNotification({
       enabled: true,
-      priority: 'completion',
       tabForeground: false,
       windowForeground: true,
-    })).toBe(false);
+    })).toBe(true);
 
     expect(shouldSendCliNotification({
       enabled: true,
-      priority: 'completion',
       tabForeground: true,
       windowForeground: false,
     })).toBe(true);

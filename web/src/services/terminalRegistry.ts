@@ -516,6 +516,7 @@ class TerminalRegistry {
           this.recordTombstone(payload);
           callbacks.onExit(payload);
         },
+        onLiveOutput: callbacks.onLiveOutput,
         onDegraded: callbacks.onDegraded,
         onSnapshotStart: callbacks.onSnapshotStart,
         onSnapshotEnd: callbacks.onSnapshotEnd,

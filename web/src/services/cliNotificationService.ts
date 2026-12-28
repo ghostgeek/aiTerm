@@ -41,15 +41,11 @@ export function isWindowForeground(): boolean {
 
 export function shouldSendCliNotification(params: {
   enabled: boolean;
-  priority: CliNotificationPriority;
   tabForeground: boolean;
   windowForeground: boolean;
 }): boolean {
   if (!params.enabled) {
     return false;
-  }
-  if (params.priority === 'completion') {
-    return !params.windowForeground;
   }
   return !params.windowForeground || !params.tabForeground;
 }
@@ -134,7 +130,6 @@ class CliNotificationService {
     }
     if (!shouldSendCliNotification({
       enabled: context.enabled,
-      priority: formatted.priority,
       tabForeground: context.tabForeground,
       windowForeground: isWindowForeground(),
     })) {

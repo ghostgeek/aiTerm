@@ -12,7 +12,17 @@ if (!['win32', 'darwin', 'linux'].includes(process.platform)) {
   throw new Error(`unsupported platform: ${process.platform}`);
 }
 
-await rm(runtimeDir, { recursive: true, force: true });
+try {
+  await rm(runtimeDir, { recursive: true, force: true });
+} catch (error) {
+  if (error && ['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) {
+    throw new Error(
+      '无法更新 runtime：aiTerm 或 terminal-host 可能仍在运行。请先完全退出 aiTerm 后重试构建。',
+      { cause: error },
+    );
+  }
+  throw error;
+}
 
 const nodeDir = path.join(runtimeDir, 'node');
 const nodeTarget = process.platform === 'win32'

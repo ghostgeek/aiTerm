@@ -151,10 +151,10 @@ fn handle_run_event<R: Runtime>(app: &AppHandle<R>, event: RunEvent) {
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
         }))
+        .plugin(tauri_plugin_notification::init())
         .manage(AppLifecycle::default())
         .setup(|app| {
             let resource_dir = app.path().resource_dir().ok();

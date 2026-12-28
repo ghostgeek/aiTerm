@@ -1,7 +1,7 @@
 # 跨平台本机多终端客户端开发计划
 
-版本：1.11  
-基于设计：`multi-terminal-client-production-design.md` 2.8  
+版本：1.12  
+基于设计：`multi-terminal-client-production-design.md` 2.9  
 日期：2026-12-28  
 首要平台：Windows 10 1903+ x64、macOS 12+ Apple Silicon arm64  
 修订：1.2（2026-12-25）同步设计 1.9：取消产品级 4 会话上限，4/9 仅作为验证负载；Windows 10 最低基线调整为 1903+，不再要求 1809 验收。  
@@ -14,8 +14,9 @@
 修订：1.9（2026-12-25）同步设计 2.6：主窗口关闭改为隐藏到系统托盘且终端继续运行；托盘菜单提供显示/真正退出；引入单实例唤醒；真正退出后重新启动自动恢复上次打开的全局布局并创建全新 PTY，空快照维持零终端；关闭链改为托盘事件 + 有界刷写 + watchdog + host 关闭超时，移除前端 `destroy()` 权限。
 修订：1.10（2026-12-28）同步设计 2.7：真正退出改为只刷写配置并 detach，本地持久 `terminal-host` 与运行中的 PTY 保持存活；重开应用按稳定 `sessionKey`（`tab.id`）attach 原会话并通过 snapshot 恢复真实终端画面，未命中才新建 PTY；每个 Tab 自带重启/关闭按钮，通用 `TerminalPane` unmount 不再 kill 会话；同 `sessionKey` 并发创建去重、snapshot 前 flush 输出合批，并补齐自动化测试。  
 修订：1.11（2026-12-28）同步设计 2.8：修复快照回放重放历史终端查询导致 xterm 自动应答写回 PTY、被 Codex 等 TUI 当作用户输入的问题；attach 首帧与断流恢复在 xterm 解析快照期间关闭输入转发，写回调完成后再恢复，并补齐回归测试。  
+修订：1.12（2026-12-28）同步设计 2.9：新增 CLI 系统通知（OSC 7501/OSC 9/OSC 777/BEL、设置项 `systemNotifications`、实时输出过滤、去重与权限处理）；新增 Windows NSIS 安装/卸载前进程清理钩子，解决重装时 `node.exe`/node-pty/ConPTY 文件被占用的问题；32 位 NSIS 通过 `Sysnative` 调用 64 位 PowerShell；补齐自动化测试并重新构建安装包。  
 
-> 当前实施状态（2026-12-28）：P0（Windows x64 19045）与 P1 的核心能力已通过自动化验证；P2 已完成工作区、全局会话区、Tab、拖拽分屏、空快照零终端启动、本机 CLI 发现（含 Qoder `qodercn`）、左侧 CLI 历史会话管理、系统托盘关闭隐藏/显示/真正退出、单实例唤醒、持久 host 重连、退出后真实会话恢复、Tab 内重启/关闭按钮、快照回放输入闸门和本地 NSIS 产物构建。1.11 的持久 host 重连、按 `sessionKey` attach/snapshot 恢复、同键并发创建去重、snapshot 前 flush 输出合批、Codex 恢复乱码修复及对应自动化测试已落地：terminal-host 31 项、前端 52 项、Rust 24 项通过。托盘图标/菜单、关闭隐藏、退出后真实会话恢复、单实例唤醒、安装包原生鼠标/目录选择/IME、无边框拖拽及 macOS Apple Silicon 仍需 Windows/macOS 人工烟雾验收；P3/P4 尚未开始。
+> 当前实施状态（2026-12-28）：P0（Windows x64 19045）与 P1 的核心能力已通过自动化验证；P2 已完成工作区、全局会话区、Tab、拖拽分屏、空快照零终端启动、本机 CLI 发现（含 Qoder `qodercn`）、左侧 CLI 历史会话管理、系统托盘关闭隐藏/显示/真正退出、单实例唤醒、持久 host 重连、退出后真实会话恢复、Tab 内重启/关闭按钮、快照回放输入闸门、CLI 系统通知和本地 NSIS 产物构建。1.12 的 OSC 7501/9/777/BEL 通知解析、`TerminalRegistry` 实时输出转发、通知去重与权限处理、NSIS 安装/卸载前进程清理钩子及对应自动化测试已落地：terminal-host 31 项、前端 79 项、Rust 24 项通过；`cargo check`、前端生产构建和 NSIS 安装包构建通过；32 位 NSIS 钩子真实进程烟雾通过（安装目录内 64 位 Node 被关闭，目录外 Node 不受影响）。托盘图标/菜单、关闭隐藏、退出后真实会话恢复、单实例唤醒、安装包原生鼠标/目录选择/IME、无边框拖拽、Windows 系统通知与完整安装包运行中重装/卸载、macOS Apple Silicon 仍需人工烟雾验收；P3/P4 尚未开始。
 
 ## 1. 计划目标
 
@@ -29,6 +30,7 @@
 - 关闭主窗口/Alt+F4 默认隐藏到系统托盘而不退出，后台终端继续运行；托盘可显示/退出；隐藏期间重复启动只唤醒已有实例；
 - 支持按固定目录白名单只读发现本机已安装的 OpenCode 等 CLI，并从工作区菜单和空状态页新建对应终端；不执行扫描到的未知命令；
 - 左侧工作区下方按当前目录管理本机 Claude/Codex/OpenCode 历史会话；点击后在右侧激活已有 Tab 或新建终端，通过原生 CLI resume 命令继续对话，不保存或渲染对话正文；
+- CLI 需要授权、回答、任务完成、出错或显式提醒时，在设置允许且窗口未激活或来源 Tab 不在前台时调用操作系统通知；
 - 托盘退出与系统退出必须有界完成，配置刷写不能阻止退出；关闭主窗口只隐藏不退出；真正退出只 detach，不杀 host/PTY；关闭 Tab 或重启 Tab 才回收对应会话；Tab 拖拽分屏在 Windows WebView2、macOS 和 Linux 均使用同一套 HTML5 拖拽逻辑；
 - 关闭单个 Tab 后不遗留对应 shell 子进程；隐藏到托盘和真正退出 UI 期间终端继续存活；无客户端且无活跃会话时 host 自行退出；
 - 输出缺口、流控、退出竞态和配置损坏都有明确处理路径；
@@ -53,6 +55,8 @@ Windows ARM64、macOS x64/Rosetta 和 Linux 作为扩展平台，在首要平台
 - xterm.js 生命周期管理、复制粘贴、IME、滚动缓冲和默认自动 GPU / DOM 回退；
 - settings/layout 原子写入与备份恢复；
 - 诊断导出、结构化日志和最近错误；
+- CLI 系统通知：支持 OSC 7501 结构化状态、OSC 9、OSC 777 与 BEL，实时输出过滤、文本清洗/截断、去重、权限懒申请和设置开关；
+- Windows 重装/卸载运行中处理：NSIS 安装/卸载前按安装目录路径关闭 aiTerm 与后台 Node/ConPTY 进程，交互提示、静默自动执行、失败明确中止；
 - Windows 10 x64 签名包、macOS Apple Silicon 签名和公证包。
 
 ### 2.2 首个版本不包含
@@ -60,6 +64,7 @@ Windows ARM64、macOS x64/Rosetta 和 Linux 作为扩展平台，在首要平台
 - SSH、WSL、容器、远程终端或浏览器访问；
 - 操作系统级后台服务、开机自启、跨系统重启/注销的进程恢复或远程 daemon；`terminal-host` 仅为当前用户会话内的本地持久终端宿主，不做系统服务，不保存对话正文或终端输出到磁盘；
 - Claude/Codex/OpenCode 等 CLI 账号、任务编排、自研聊天界面或消息数据库；仅提供本机历史索引、原生恢复和 Provider 官方删除命令；项目管理、文件树、Git 和云同步；
+- 不解析 Claude/Codex/OpenCode 私有输出推断任务状态；系统通知只消费终端显式通知序列，不保存通知正文；Kitty OSC 99 暂不支持；
 - 自动更新。
 
 ## 3. 阶段总览
@@ -169,7 +174,7 @@ Windows ARM64、macOS x64/Rosetta 和 Linux 作为扩展平台，在首要平台
 - 工具栏正常态不显示 host、Node、node-pty、ConPTY 状态串；仅 host 失败或需手动重试时展示异常提示，版本详情保留在诊断窗口。
 - 主窗口配置 `dragDropEnabled: false`，确保 Windows WebView2 不拦截前端 HTML5 Tab 拖拽；用布局树单测与 release 实机拖拽共同验收。
 - 创建系统托盘（`tray-icon` feature）：左键/双击或菜单“显示 aiTerm”恢复并聚焦主窗口，菜单“退出 aiTerm”触发真正退出；Rust `CloseRequested` 默认 `prevent_close + hide`，隐藏期间终端继续运行。
-- 真正退出由托盘事件通知前端在 1.5 s 内刷写配置后调用 `app_quit`；Rust 2 s watchdog 兜底 `app.exit(0)`；`ExitRequested` 在 2 s 内调用 `TerminalBridge::detach()` 关闭 IPC，不向 host 发送全量 shutdown；capabilities 仅保留 `core:default`，不再授予 `core:window:allow-destroy`。
+- 真正退出由托盘事件通知前端在 1.5 s 内刷写配置后调用 `app_quit`；Rust 2 s watchdog 兜底 `app.exit(0)`；`ExitRequested` 在 2 s 内调用 `TerminalBridge::detach()` 关闭 IPC，不向 host 发送全量 shutdown；capabilities 保留 `core:default` 与通知插件最小权限，不再授予 `core:window:allow-destroy`。
 - 注册 `tauri-plugin-single-instance` 2.5.5（先于其他插件），重复启动时唤醒/聚焦已有主窗口，包括托盘隐藏状态。
 - 实现真正退出后的自动恢复：旧 `layout.json` 迁移、`savedLayout` 快照或空布局在加载时生成初始运行布局，`sessionId` 一律丢弃但保留稳定 `tab.id` 作为 `sessionKey`；先 attach 存活 host 的原会话并 snapshot 恢复，未命中才新建，CLI 绑定仅在新会话中执行固定原生 resume 命令。
 - 实现 `ResizeObserver`、fit、40～60 ms 拖拽节流和强制最终 resize。
@@ -208,6 +213,16 @@ Windows ARM64、macOS x64/Rosetta 和 Linux 作为扩展平台，在首要平台
 - 默认清理操作为隐藏；永久删除仅在 Codex/OpenCode 提供官方命令时开放（`codex delete --force <uuid>`、`opencode session delete <id>`），需二次确认且目标已打开时拒绝执行；Claude 在 UI 与后端均返回不支持/不开放。
 - Windows 上对 `.cmd/.bat/.ps1` 的 CLI 调用统一通过非交互 PowerShell 固定参数执行并启用 `CREATE_NO_WINDOW`；使用全程固定参数与单引号转义，不构造用户可变命令。
 
+### 6.6 CLI 系统通知
+
+- 设置项 `systemNotifications` 默认开启；设置对话框提供“系统通知”复选框。关闭后不检查/申请权限，也不发送通知。
+- `TerminalRegistry` 仅在实时 `drain()` 输出时调用 `onLiveOutput`；snapshot 回放不触发。`CliAttentionMonitor` 解析 OSC 7501、OSC 9（忽略 `9;4;...` 进度）、OSC 777 与 BEL，OSC 7501 的 `?` 探测在会话运行中按相同终止符回复；解析器在 snapshot 开始边界重置。
+- OSC 7501 支持 `idle/working/done/blocked/error/clear`、`id` 层级、`kind`、`progress`、`app` 与 Base64 `title/msg`；最多 64 条记录 LRU，`clear` 清理子树；用户输入清除已处理提醒。仅 blocked/done/error 状态转换触发提醒。
+- 通知文案：blocked 按 `permission/question/auth` 映射“需要授权/需要回答/需要登录”，其余为“需要处理”；done 为“任务完成”；error 为“执行出错”；OSC 9/777 使用显式标题正文；BEL 为“需要关注”。文本去除控制字符/双向控制符，标题最多 120 字符、正文最多 400 字符。
+- 路由：设置开启且（窗口未激活或来源 Tab 不在前台）时发送；当前活动 Tab 且窗口聚焦时不打扰。相同通知 5 秒去重，同会话 1.5 秒抑制突发；权限懒申请，失败记录 `NOTIFICATION_*` 诊断错误。
+- 接入 `@tauri-apps/plugin-notification` 2.8.1 与 `tauri-plugin-notification` 2.8.1；capability 仅授予 `notification:allow-is-permission-granted`、`notification:allow-request-permission`、`notification:allow-notify`。
+- 边界：UI 真正退出后仅持久 host 存活时不发系统通知；Kitty OSC 99 暂不支持，后续按需扩展。
+
 ## 7. P3：生产化
 
 ### 7.1 可靠性
@@ -228,6 +243,8 @@ Windows ARM64、macOS x64/Rosetta 和 Linux 作为扩展平台，在首要平台
 ### 7.3 发布工程
 
 - Windows 10 x64：随包 Node 24、terminal-host、node-pty 1.1.0 原生模块与锁定 ConPTY 组件（`conpty.dll` + `OpenConsole.exe`）；构建 NSIS 安装包、代码签名、安装/卸载验证。
+- NSIS 安装/卸载前钩子（`src-tauri/nsis/hooks.nsh`）：通过内置 PowerShell 脚本按 `$INSTDIR` 路径检测 aiTerm、后台 Node/terminal-host 与 OpenConsole 等进程；64 位 Windows 上由 32 位 NSIS 通过 `$WINDIR\Sysnative\...\powershell.exe` 调用 64 位 PowerShell，避免 32 位进程无法读取 64 位进程路径；交互模式提示重新安装/卸载会关闭应用及后台终端会话，确认后终止并等待退出（上限 8 秒）；静默模式自动执行；检查失败或超时中止并显示明确错误；排除安装器/卸载器自身 PID，不按 `node.exe` 镜像名全局终止用户进程。
+- `scripts/stage-runtime.mjs` 在清理 `src-tauri/runtime` 遇到 `EBUSY`/`EPERM`/`EACCES` 时提示先完全退出 aiTerm，避免直接抛出底层 Node 文件占用错误。
 - macOS Apple Silicon：随包 Node 24、terminal-host 与 node-pty 1.1.0；构建 arm64 包、Developer ID 签名、公证（覆盖所有二进制与 `.node`）和启动验证。
 - 发布构建关闭 devtools，锁定 capabilities 和 CSP。
 - 记录版本迁移、已知限制、Linux 校验和与回滚方式；诊断与 SBOM 记录 Node/node-pty/conpty 版本。
@@ -267,13 +284,16 @@ Windows ARM64、macOS x64/Rosetta 和 Linux 作为扩展平台，在首要平台
 - 恢复真实会话后快照回放不产生历史终端查询自动应答，Codex 等 TUI 不出现转义序列被当作用户输入；输入闸门在 xterm 解析完成后恢复；
 - CLI 固定目录与 PATH/PATHEXT 只读发现通过，未知 profile 回退为 shell，任意命令不可进入启动路径；工作区菜单和空状态能动态显示 OpenCode 等已检测 CLI；
 - 历史会话按活动工作区正确刷新，点击后激活或恢复原生 CLI 对话；排除非法 Provider/ID 和不存在目录；隐藏/取消隐藏不改本机历史；Codex/OpenCode 永久删除需确认且已打开会话被拒绝，Claude 不开放删除；
+- 系统通知解析/去重/路由/权限处理通过自动化测试：OSC 7501 探测与状态转换、OSC 9/777/BEL、OSC 9;4 忽略、严格 Base64 与文本清洗、snapshot 不重放、`TerminalRegistry.attach` 实时输出转发；关闭设置时不发送；
 - Windows release/安装包中 Tab 拖拽分屏、关闭按钮/Alt+F4 隐藏到托盘且终端继续运行、托盘恢复与真正退出后重开恢复真实会话通过，退出不被配置刷写无限阻塞；关闭单个 Tab 后无残留；托盘隐藏期间重复启动只唤醒已有实例；
+- Windows 安装包在 aiTerm 或后台 terminal-host 运行时重新安装/卸载通过：交互确认、静默执行、无法关闭时明确中止，不出现 node/node-pty/ConPTY 文件占用错误；
 - 无未处理的 `WRITE_BACKPRESSURE`、输出缺口、退出顺序或配置损坏问题；
 - 不记录终端正文、环境变量或剪贴板内容。
 
 发布候选必须额外通过：
 
 - Windows 10 x64 签名安装包验收；
+- Windows 安装包运行中重装/卸载烟雾：32 位 NSIS 钩子真实进程测试已通过；完整安装包仍需覆盖 UI 运行、仅后台 host 运行、静默安装、取消确认、无法关闭进程五种场景；系统通知在 Windows/macOS 的授权、后台 Tab、关闭开关和快照不重放验证；
 - macOS Apple Silicon 签名、公证和启动验收；
 - 无系统 Node 依赖，安装包随带 Node 24、terminal-host、node-pty 1.1.0 与 ConPTY 组件，诊断显示版本；
 - 4/9 终端性能证据，以及超过 4 个终端后动态新增/关闭的验证记录；
@@ -308,6 +328,7 @@ Windows ARM64、macOS x64/Rosetta 和 Linux 作为扩展平台，在首要平台
 | Q-12 | 已确定：Windows 10 x64 最低基线为 1903+；1809 不再作为支持或验收项；P0 在 19045 验证，随包 ConPTY 兼容矩阵作为发布门禁 | P0（已定版） | 发布/平台负责人 |
 | Q-13 | 已确定：首期 Claude/Codex/OpenCode；只读发现元数据、安全 ID、激活已有 Tab 或发固定原生 resume 命令；不保存正文 | P2（已实现，待烟雾验收） | 前端/后端负责人 |
 | Q-14 | 已确定：隐藏仅写应用偏好；永久删除仅调用 Provider 官方命令、需二次确认、已打开会话先关闭；Claude 不开放 | P2（已实现，待烟雾验收） | 产品/前端负责人 |
+| Q-15 | 已确定：系统通知仅消费实时输出的 OSC 7501/9/777/BEL，`systemNotifications` 默认开启，窗口未激活或来源 Tab 不在前台时发送；NSIS 安装/卸载前按安装目录路径关闭 aiTerm 与后台 runtime 进程，静默执行、失败中止 | P2/P3（已实现，待烟雾验收） | 前端/发布负责人 |
 | Q-02 | Tauri event 或 Channel 的最终选择 | P0 | 技术负责人 |
 | Q-05 | Node 24/Rust MSRV、架构与构建矩阵 | P0 | 技术负责人 |
 | Q-07 | 失效保护阈值（初值 5 s） | P0 | 后端负责人 |

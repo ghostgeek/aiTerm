@@ -10,7 +10,10 @@ import {
   profileGlyph,
   providerSupportsNativeDelete,
 } from '../cliTools';
-import type { ManagedCliSession } from '../conversations';
+import {
+  CLI_CONVERSATION_DRAG_TYPE,
+  type ManagedCliSession,
+} from '../conversations';
 import type { Workspace } from '../workspaces';
 
 interface WorkspaceConversationsProps {
@@ -223,8 +226,29 @@ export function WorkspaceConversations({
                 ].filter(Boolean).join(' ')}
                 role="button"
                 tabIndex={0}
+                draggable={!editing}
+                data-drag-enabled={!editing}
                 aria-current={active ? 'true' : undefined}
-                title={`${session.displayTitle}\n${session.title}\n点击在右侧恢复原生 CLI 对话`}
+                onDragStart={(event) => {
+                  const target = event.target;
+                  if (
+                    editing
+                    || (target instanceof Element && target.closest('button, input'))
+                  ) {
+                    event.preventDefault();
+                    return;
+                  }
+                  event.dataTransfer.effectAllowed = 'copy';
+                  event.dataTransfer.setData(CLI_CONVERSATION_DRAG_TYPE, JSON.stringify({
+                    provider: session.provider,
+                    externalId: session.externalId,
+                  }));
+                  event.dataTransfer.setData(
+                    'text/plain',
+                    profileDisplayName(session.provider) + ' · ' + session.displayTitle,
+                  );
+                }}
+                title={[session.displayTitle, session.title, '点击继续对话；拖到终端窗格可作为标签打开或分屏'].join('\n')}
                 onClick={() => {
                   if (!editing) {
                     onOpen(session);

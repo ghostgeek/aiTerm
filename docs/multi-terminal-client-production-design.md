@@ -1,7 +1,7 @@
 # 跨平台本机多终端客户端生产设计文档
 
 状态：生产设计基线  
-版本：2.8  
+版本：2.9  
 日期：2026-12-28  
 参考项目：CC-Panes（Tauri 2 + Rust + xterm.js）  
 
@@ -25,6 +25,7 @@
 - 2.6（2026-12-25）：主窗口关闭改为隐藏到系统托盘且不结束终端，托盘菜单提供显示/退出；引入单实例唤醒，避免托盘隐藏时重复启动并写配置；真正退出后重新启动自动恢复上次打开的全局布局并创建全新 PTY；更新 FR-13/FR-16、ADR-08/15/16、Q-11、关闭链风险与验收项。
 - 2.7（2026-12-28）：真正退出后不再回收运行中的终端会话；`terminal-host` 改为跨 UI 生命周期存活的本地持久宿主，经用户级命名管道/Unix domain socket 重连，并按稳定 `sessionKey`（取 `tab.id`）恢复原 PTY 与终端画面。关闭单个 Tab 仍显式终止对应会话；应用退出只刷写配置并断开 IPC。同 `sessionKey` 的重复/并发 `create` 共享一次创建结果，`snapshot` 读取 replay 前先 flush 输出合批，保证重连快照基线 ACK 不被 host 已发送序号钳制。同步调整 FR-07/FR-09/FR-13/FR-16、ADR-02/08/10/15、进程清理、Rust↔host 协议、持久化、安全、测试与阶段退出条件。
 - 2.8（2026-12-28）：修复快照回放时 xterm 对历史终端查询（DA、DECRQM、OSC 颜色查询等）重新生成自动应答并写回 PTY，导致 Codex 等 TUI 将转义序列误当作用户输入的问题。首帧 attach 与断流恢复期间关闭输入转发，待 xterm 写回调确认快照解析完成后再恢复；实时输出仍按序排队。同步 §8.4、测试与恢复验收。
+- 2.9（2026-12-28）：新增 CLI 系统通知：仅消费实时终端输出中的 OSC 7501、OSC 9、OSC 777 与 BEL，支持授权/回答/完成/出错/显式提醒；新增设置项 `systemNotifications`（默认开启），窗口未激活或来源 Tab 不在前台时调用 Tauri notification 插件，快照回放不触发通知。新增 Windows NSIS 安装/卸载前清理钩子：检测并关闭安装目录内的 aiTerm 与后台 runtime（Node/ConPTY）进程，避免重装时文件被占用。同步 FR-17、Q-15、安全、测试、发布与风险。
 
 ## 1. 文档目的
 
@@ -52,6 +53,7 @@
 - 支持分隔条拖拽调整、每个 Tab 内关闭和重启单个终端；首次启动或上次退出时为空快照不打开终端，存在非空上次布局快照时在重新启动后恢复布局并优先重连原终端会话。
 - 关闭主窗口/Alt+F4 默认隐藏到系统托盘而不退出，后台运行中的终端继续存活；托盘可显示/聚焦主窗口或真正退出；隐藏期间重复启动只唤醒已有实例。
 - 支持设置默认 shell、工作目录、字体、主题、滚动缓冲。
+- CLI 需要授权、回答、任务完成、出错或显式提醒时，可按设置调用操作系统通知；通知只来自终端显式输出的通知序列，不推断 CLI 私有输出。
 - 跨平台发布，至少覆盖 Windows、macOS 和主流 Linux 桌面。
 - 关闭单个 Tab、重启 Tab 或显式结束会话时，明确回收对应 PTY 与子进程；关闭主窗口、隐藏到托盘或真正退出应用时不结束运行中的会话，重新打开后恢复。
 
@@ -65,6 +67,7 @@
 - 不集成 Claude Code、Codex、OpenCode 等 CLI 的账号、任务编排或自研聊天界面，不读取、复制或存储对话正文；历史会话仅通过本机 CLI 元数据索引和原生 `--resume`/`resume`/`--session` 命令恢复，删除只调用 Provider 官方 CLI 命令。
 - 不做项目管理系统、Git 客户端、编辑器、文件树或浏览器面板；工作区只按本地目录分组，不改变终端进程归属。
 - 不做命令历史数据库、会话搜索、云同步和遥测。
+- 不解析 Claude Code、Codex、OpenCode 等 CLI 的私有输出推断任务状态；系统通知仅响应终端显式转义序列（OSC 7501、OSC 9、OSC 777、BEL），不保存通知正文。
 - 不做独立窗口拆分、跨窗口拖拽或远程会话迁移；同一用户会话内，应用退出后由持久 `terminal-host` 保活已打开的终端，重新启动的单个主窗口按 `sessionKey` 重连，跨工作区 Tab 在单窗口全局会话区内允许自由合并和分屏。
 
 ### 2.3 明确的约束
@@ -109,6 +112,7 @@
 | FR-14 | 本机 CLI 发现：应用启动和右键打开菜单时按固定目录白名单只读扫描 PATH/PATHEXT（Unix 检查可执行位），返回命令名与路径但不执行任何程序；未安装且非默认提供的 CLI 不显示新建入口。 |
 | FR-15 | CLI 历史会话：左侧按当前工作区目录显示 Claude、Codex、OpenCode 历史会话，支持搜索、别名、置顶、隐藏、手动/聚焦/退出后刷新；点击会话恢复或激活原生 CLI 对话；默认隐藏只影响应用索引，永久删除仅在 Provider 提供官方删除命令时开放并需二次确认。 |
 | FR-16 | 窗口、托盘与单实例：关闭主窗口/Alt+F4 仅隐藏到系统托盘且终端继续运行；托盘可显示/聚焦主窗口或真正退出，真正退出后重开恢复原会话；托盘隐藏期间重复启动只唤醒已有窗口，不启动第二实例。 |
+| FR-17 | 系统通知：设置开启且窗口未激活或来源 Tab 不在前台时，CLI 授权/回答/完成/出错、OSC 9/777 显式通知或 BEL 响铃可调用操作系统通知；通知文本清洗/截断，按通知键和会话去重，快照回放与历史输出不触发通知。 |
 
 ### 4.2 非功能需求
 
@@ -172,6 +176,7 @@ Tauri 主进程（Rust）
 └─ shell processes #1..#N（各自 PTY 与子进程树，不随 UI 退出终止）
 
 WebView：React app / stores / PaneTree / SplitView / TerminalPane / TerminalRegistry / terminalService
+Tauri notification 插件（Rust capability 仅授予权限检查、申请与发送）
 ```
 
 Tauri 主进程是 UI 生命周期内唯一的控制面；`terminal-host` 是独立于 UI 生命周期运行的终端宿主，由首个需要终端的 Rust 桥接层按需拉起，后续 UI 进程通过同一用户级 endpoint 重连。WebView 只负责 UI 和 xterm 渲染，不持有 PTY。
@@ -184,6 +189,9 @@ Tauri 主进程是 UI 生命周期内唯一的控制面；`terminal-host` 是独
 输出：shell → PTY → node-pty onData → terminal-host（UTF-8 / seq / replay / 合批 / 流控）
      → sidecar IPC → Rust 事件映射 → terminal://output → TerminalRegistry → xterm.write
      → terminal_ack_output → Rust → sidecar ACK
+通知：terminal://output 实时输出（不包含 snapshot 回放）→ TerminalRegistry.onLiveOutput
+     → CliAttentionMonitor（OSC 7501 / 9 / 777 / BEL）→ cliNotificationService
+     → Tauri notification → 操作系统通知
 ```
 
 ### 6.3 进程与并发模型
@@ -556,6 +564,7 @@ App
 | 工作区集合、名称、目录、当前工作区、全局布局快照 | `workspaces` / `savedLayout` + `workspaces.json` v2 | 是 | 工作区 CRUD 与目录选择；启动时对非空且不超上限的 `savedLayout` 自动应用，超限/异常时保留快照并提示。 |
 | 全局运行时布局、活动面板、活动 Tab、面板比例 | `layout` / `layoutRef` | 否，作为快照内容回写 `workspaces.json` | 唯一全局布局；新建、拖拽、关闭、重命名等操作后更新快照；非空快照启动时克隆为初始运行布局，空/缺失快照为空。 |
 | 字体、主题、默认 shell、默认 cwd、滚动缓冲 | `settings` + `settings.json` | 是 | 设置变更后实时应用到终端。 |
+| 系统通知开关 | `settings.systemNotifications` + `settings.json` | 是 | 默认开启；关闭后不再申请权限或发送通知。 |
 | 工作区目录健康状态 | React state + ref | 否 | 初始化、保存工作区、创建终端时通过 Rust `validate_directory` 校验。 |
 | 历史会话索引、加载/错误状态 | React state + Rust command | 否 | 每次按活动工作区目录刷新；不保存对话正文；请求序号防止切换工作区时旧响应覆盖。 |
 | 会话别名、置顶、隐藏、最近打开时间 | `conversations` + `conversations.json` v1 | 是 | 只保存 `provider/externalId/alias/pinned/hidden/lastOpenedAt`，不存消息内容。 |
@@ -769,6 +778,22 @@ pendingBytes
 - Windows 上发现到的 `.cmd`/`.bat`/`.ps1` 通过 `powershell.exe -NoLogo -NoProfile -NonInteractive -Command` 运行，所有路径和参数由代码固定生成并做 PowerShell 单引号转义；创建子进程时启用 `CREATE_NO_WINDOW`，不经过用户可变命令字符串。
 - 该功能不引入聊天消息存储、自研对话气泡、账号集成或跨 Provider 合并；恢复后由原生 CLI 接管全部交互。
 
+### 9.11 CLI 系统通知
+
+- 设置项 `systemNotifications` 默认 `true`；设置对话框提供“系统通知”复选框。关闭后不调用权限接口或通知接口。
+- 仅在 `TerminalRegistry` 实时 `drain()` 输出时调用 `onLiveOutput`；快照回放、恢复快照和 `writeln` 状态提示不进入通知解析器，避免重连时重复提醒历史任务。快照开始时重置解析器，防止半截 OSC 污染后续实时流。
+- 支持以下显式终端序列（BEL 或 ST `ESC \` 终止）：
+  - OSC 7501：`?` 为能力探测，仅在会话存在且运行中时用相同终止符回复 `ESC ] 7501 ; ? ...`；报告字段为 `state=idle|working|done|blocked|error|clear`，可选 `id`、`kind`（`permission`/`question`/`auth` 等安全短标识）、`progress=0..100`、`app`、Base64 UTF-8 的 `title`/`msg`。`id` 支持点分层级，最多 64 条 LRU；`clear` 清理对应子树，空 `id` 清理全部。
+  - OSC 9：显式消息通知；忽略 `OSC 9;4;...` 进度序列。
+  - OSC 777：`notify;title;body` 或仅消息体。
+  - BEL：终端响铃，映射为“需要关注”。
+  - v1 不支持 Kitty OSC 99；后续可按需扩展，不影响现有序列。
+- 状态转换与去重：仅 `blocked`、`done`、`error` 触发通知；同一记录重复相同状态不重复提醒，阻塞原因/消息变化才再次提醒；用户向该终端输入后清除已处理的提醒状态。通知服务按“会话 + Tab + 优先级 + 标题 + 正文”5 秒去重，并按会话 1.5 秒抑制突发；最多保留 128 条去重键。
+- 路由：`enabled && (!windowForeground || !tabForeground)` 时发送。窗口隐藏到托盘、最小化、失焦，或窗口聚焦但来源 Tab 不在前台时均提醒；当前活动 Tab 且窗口聚焦时不打扰。`completion` 与 `attention` 使用同一路由条件。
+- 文案与安全：标题/正文去除 C0/C1 控制字符、双向控制符并折叠空白；标题最多 120 字符、正文最多 400 字符；OSC 7501 的 Base64 载荷严格校验 UTF-8，`title` 原始字节上限 192、`msg` 上限 2,048。通知不写入配置、日志或诊断正文。
+- 权限与失败处理：首次发送前懒检查/申请系统通知权限；权限被拒绝或发送失败时记录 `NOTIFICATION_*` 诊断错误，不阻塞终端输出与输入。Windows 上由 Tauri notification 插件直接发送 Toast；macOS 首次使用按系统权限弹窗处理；Linux 依赖桌面通知服务。
+- 生命周期边界：通知由 WebView UI 进程发送；UI 真正退出后，仅存活的持久 `terminal-host` 不会自行发送系统通知。后续如需要在 UI 退出期间提醒，可将注意力事件经 IPC 上报并在 Rust/host 侧发送，本版本不实现。
+
 ## 10. 持久化
 
 ### 10.1 文件
@@ -777,7 +802,7 @@ pendingBytes
 
 | 文件 | 内容 |
 |---|---|
-| `settings.json` | 版本、默认 shell、默认 cwd、字体、主题、scrollback、渲染器模式、键位、窗口状态。 |
+| `settings.json` | 版本、默认 shell、默认 cwd、字体、主题、scrollback、渲染器模式、系统通知开关、键位、窗口状态。 |
 | `workspaces.json` | v2：`activeWorkspaceId`、工作区数组（名称、目录、创建/更新时间）和唯一顶层全局 `savedLayout` 布局快照。 |
 | `conversations.json` | v1：仅保存 CLI 历史会话的应用内偏好（Provider、外部会话 ID、别名、置顶、隐藏、最近打开时间），不保存对话正文。 |
 | `layout.json` | 旧版布局迁移输入；加载后迁移到默认工作区来源并写入全局 `savedLayout`，新版本不再写入。 |
@@ -921,7 +946,9 @@ Windows 首要兼容目标为 Windows 10 1903+ x64（ConPTY）；Windows 10 1809
 - 不自动读取剪贴板；只有用户触发粘贴时读取。
 - 使用单实例锁，避免两个进程同时写布局和配置。
 - Tauri capabilities 仅向主窗口授予终端相关命令，不暴露给外部页面/iframe；release 构建关闭 devtools。
-- 主窗口 capability 仅保留 `core:default`；窗口隐藏/显示/退出由 Rust 生命周期与托盘事件处理，不向前端开放额外窗口管理权限，也不再需要 `core:window:allow-destroy`。
+- 主窗口 capability 保留 `core:default` 与通知插件的最小权限 `notification:allow-is-permission-granted`、`notification:allow-request-permission`、`notification:allow-notify`；不授予通知批处理、通道、动作注册等未使用权限。窗口隐藏/显示/退出由 Rust 生命周期与托盘事件处理，不向前端开放额外窗口管理权限，也不再需要 `core:window:allow-destroy`。
+- 系统通知只消费终端显式输出的受限序列：OSC 7501 字段、长度、ID 层级和 Base64 载荷均严格校验；通知文本去除控制字符与双向控制符并截断；通知内容不落盘。终端输出本身仍视为不可信数据，不将任意文本拼入命令或脚本。
+- 安装/卸载前清理只针对 `$INSTDIR` 下的进程路径，不按 `node.exe` 等镜像名全局终止用户其他进程；清理脚本由安装包内置并以固定参数运行，排除安装器/卸载器自身 PID。32 位 NSIS 在 64 位 Windows 上通过 `$WINDIR\Sysnative\...\powershell.exe` 调用 64 位 PowerShell，确保能读取并终止 64 位 aiTerm/Node 进程。
 - 输入分片与长度上限必须在 Rust 桥接层与 terminal-host 双侧强制校验（如单次 `data` ≤ 1 MB + 前端 16～64 KB 分片），不信任前端限制。
 - node-pty、Node 运行时与 ConPTY 组件版本锁定并纳入依赖审计；host 启动时校验 `protocolVersion` 与帧长上限，拒绝异常帧并断开。
 - terminal-host 的环境与启动参数由 Rust 显式构造，不把 Tauri 主进程的敏感环境变量透传给非 shell 用途。
@@ -1022,6 +1049,7 @@ Windows 首要兼容目标为 Windows 10 1903+ x64（ConPTY）；Windows 10 1809
 - `TerminalRegistry`：事件路由、pre-attach（含 exit）、序号连续性、ACK 聚合、§8.4 恢复两态、recoveryBuffer 溢出、`finalSeq` 对齐，以及 attach 后 `afterSeq=null` 的首帧快照恢复。
 - 后台节流：模拟 `visibilitychange` 触发 ACK flush，验证不触发误暂停。
 - 输入队列：顺序、分片、`WRITE_BACKPRESSURE` 暂停/续传、确认后不重复发送及错误状态。
+- 系统通知：OSC 7501 探测/报告解析、状态转换与子树清理、OSC 9/777/BEL、OSC 9 进度忽略、严格 Base64 与控制字符清洗、通知文案/去重/前台判断、实时输出不重放 snapshot，以及 `TerminalRegistry.attach` 的 `onLiveOutput` 转发回归。
 - host 错误 UX：`HOST_UNAVAILABLE`/`HOST_TIMEOUT` 的 Tab 内提示、重试与退出态切换；`runtimeStore.hostState` 更新。
 - 组件测试：xterm 用替身验证 Tab 移动、跨工作区合并和工作区切换均不发生非法 remount；关闭和退出状态正确；profile 仅写入固定白名单命令。
 
@@ -1045,6 +1073,8 @@ Windows 首要兼容目标为 Windows 10 1903+ x64（ConPTY）；Windows 10 1809
 - Linux 发布产物在 Ubuntu 22.04 上加载随包 Node 24 与 CI 构建的 node-pty 1.1.0 原生模块，PTY 创建、输出、resize 与关闭通过。
 - 键盘可完成工作区菜单、Tab 聚焦/新建/关闭、通过 `Alt+Shift+方向键` 停靠、复制粘贴，焦点状态可见；拖拽期间 `Esc` 可取消；`screenReaderMode` 可开启。
 - 诊断导出包含版本、平台、会话状态与错误码，不包含终端输出、环境变量与剪贴板内容。
+- 在 Windows/macOS 安装包中验证系统通知：关闭开关不发送；窗口失焦或来源 Tab 在后台时触发授权/回答/完成/出错提醒；当前活动 Tab 聚焦时不打扰；重连恢复的历史快照不重复发送通知；系统拒绝权限时终端仍可正常使用并记录诊断。
+- Windows 安装包在 aiTerm 或后台 `terminal-host` 仍运行时重新安装：交互模式给出关闭提示，确认后成功覆盖 Node/ConPTY 等文件；静默模式自动关闭安装目录内进程并成功安装；无法关闭时显示明确错误而不是底层文件占用错误。卸载同样覆盖运行中场景。实现已通过 32 位 NSIS 钩子真实进程烟雾（安装目录内 64 位 Node 被关闭、目录外 Node 不受影响），完整安装包场景仍需人工验收。
 - Windows 10 x64 安装包可安装、启动、卸载并通过签名校验；macOS Apple Silicon 安装包可安装、启动、卸载且签名/公证通过。扩展平台的安装包在各自发布前完成同等验收。
 
 ## 16. 构建、CI 与发布
@@ -1084,6 +1114,7 @@ Windows 首要兼容目标为 Windows 10 1903+ x64（ConPTY）；Windows 10 1809
 - 首个正式版只发布手动安装包，不强制自动更新。
 - 后续如启用自动更新，使用 Tauri updater 的签名校验，并在独立通道灰度验证。
 - 回滚方案：保留上一版本安装包与配置文件兼容读取能力；迁移必须向后兼容或备份原文件。
+- Windows NSIS 安装/卸载前钩子先探测 `$INSTDIR` 内进程（aiTerm、后台 Node/terminal-host、OpenConsole 等），32 位 NSIS 通过 `$WINDIR\Sysnative\...\powershell.exe` 调用 64 位 PowerShell；交互模式提示“重新安装/卸载将关闭 aiTerm 及其后台终端会话”，确认后强制结束并等待退出；静默模式直接执行；8 秒内无法关闭则中止并提示手动退出。清理完成后模板自带的 `CheckIfAppIsRunning` 不会再遇到隐藏到托盘的 aiTerm，从而避免 Node/ConPTY 文件占用错误。
 
 ## 17. 风险与缓解
 
@@ -1114,6 +1145,10 @@ Windows 首要兼容目标为 Windows 10 1903+ x64（ConPTY）；Windows 10 1809
 | 终端数量过多 | 内存和渲染压力上升 | 默认 16 会话上限；UI 提示；scrollback/replay 有界。 |
 | xterm remount | 拖拽 Tab/切换工作区时画面丢失或旧 session 泄漏 | 全部 TerminalPane 在全局会话区同一平铺层以稳定 tabId 挂载；移动与非活动隐藏只改样式与几何；组件测试锁定。 |
 | 开发热更新遗留 PTY | 开发期间出现孤儿终端 | 开发模式提供会话列表与显式清理入口；页面重载不得默认 kill 已连接会话，退出应用不杀持久 host；无会话且无客户端时自动回收。 |
+| 重装/升级时 Node、node-pty 或 ConPTY 文件被占用 | 安装器在覆盖 `node.exe`、`.node`、`conpty.dll` 时失败，或后台终端继续占用安装目录 | Windows NSIS 安装/卸载前钩子按安装目录路径检测并关闭 aiTerm 与后台 runtime 进程，交互模式明确提示会结束终端会话；等待退出超时则中止并给出可操作错误；`stage-runtime` 遇到 EBUSY/EPERM 给出“先退出 aiTerm”的明确提示。 |
+| 系统通知滥用或泄露终端内容 | 通知过频、正文包含控制字符或敏感信息 | 仅响应显式通知序列；快照回放不触发；清洗/截断标题正文；按通知键与会话去重；设置可关闭；不持久化通知内容；权限/发送失败只写诊断错误码。 |
+| UI 退出后持久 host 无人发送通知 | 关闭窗口到托盘时仍可通知；真正退出 UI 后仅后台终端运行时收不到系统通知 | 文档明确当前边界；托盘隐藏时 WebView 仍存活可通知；后续可将注意力事件上报 Rust/host 以覆盖 UI 退出场景。 |
+| CLI 使用未支持的 Kitty OSC 99 | 部分终端/CLI 的富文本通知无法显示 | v1 先覆盖 OSC 7501、OSC 9、OSC 777 与 BEL；后续按实际 CLI 使用情况扩展 OSC 99 分片/标题/正文解析并补测试。 |
 
 ## 18. 实施阶段
 
@@ -1172,6 +1207,7 @@ Windows 首要兼容目标为 Windows 10 1903+ x64（ConPTY）；Windows 10 1809
 | Q-12 | Windows 10 x64 与随包 ConPTY 的兼容边界 | 已确定：最低基线为 Windows 10 1903+ x64，不再要求 1809；P0 在 19045 实机验证，随包 ConPTY 兼容矩阵作为发布门禁 | P0（已定版） |
 | Q-13 | CLI 历史会话发现与原生恢复协议 | 已确定：首期仅 Claude/Codex/OpenCode；只读元数据、按规范化 cwd 精确匹配、安全 ID 校验；点击时激活已打开 Tab 或发送 Provider 固定原生 resume 命令；不保存消息正文 | P2（已实现，待首要平台烟雾验收） |
 | Q-14 | 隐藏与永久删除语义 | 已确定：默认操作“隐藏”只写 `conversations.json` 应用内偏好，不修改本机历史；永久删除仅在 Provider 提供官方删除命令时开放（Codex/OpenCode），需二次确认，已打开会话须先关闭，Claude 不开放 | P2（已实现，待首要平台烟雾验收） |
+| Q-15 | CLI 系统通知与重装占用处理 | 已确定：通知只消费实时输出的 OSC 7501/OSC 9/OSC 777/BEL，设置 `systemNotifications` 默认开启，窗口未激活或来源 Tab 不在前台时发送；Windows NSIS 安装/卸载前按安装目录路径关闭 aiTerm 与后台 runtime 进程，静默安装自动执行，无法关闭则中止 | P2/P3（已实现，待烟雾验收） |
 
 ### 20.1 Q-10～Q-12 决策记录
 
@@ -1210,3 +1246,14 @@ Windows 首要兼容目标为 Windows 10 1903+ x64（ConPTY）；Windows 10 1809
 - 永久删除是独立显式动作：仅 Codex 与 OpenCode 开放，分别执行 `codex delete --force <uuid>` 与 `opencode session delete <id>`，必须二次确认；执行前校验 Provider 与会话 ID，且目标会话已打开时要求先关闭终端。Claude 没有官方删除命令，因此禁用并返回 `UNSUPPORTED`。
 - 理由：应用不应直接删除用户的原生历史文件，也不应把“不想在列表里看到”误当成“永久销毁”。官方 CLI 命令保留 Provider 自己的索引、锁和清理语义。
 - 验收：隐藏/取消隐藏不改变原生文件；永久删除失败可见且不误删应用偏好以外内容；Claude 在 UI 与后端均不能进入删除路径；已打开会话不能触发永久删除。
+
+### 20.3 Q-15 决策记录
+
+#### Q-15：CLI 系统通知与重装占用处理
+
+- 通知协议：不解析 Claude/Codex/OpenCode 私有输出，只消费终端显式序列。OSC 7501 用于结构化状态（blocked/done/error/clear 及可选标题/消息/应用名）；OSC 9、OSC 777 和 BEL 兼容现有 CLI 与终端习惯。OSC 9;4 进度序列不当作通知。OSC 7501 的 `?` 探测只在会话运行中回复，回复使用与请求相同的 BEL/ST 终止符。
+- 通知路由：默认开启；窗口失焦/隐藏/最小化，或窗口聚焦但来源 Tab 不在前台时发送；当前活动 Tab 且窗口聚焦时不打扰。按通知键 5 秒、按会话 1.5 秒去重；通知文本清洗控制字符和双向控制符并截断；不持久化。
+- 权限与能力：使用 `@tauri-apps/plugin-notification` 2.8.1 与 `tauri-plugin-notification` 2.8.1；capability 只授予 `is-permission-granted`、`request-permission`、`notify`。权限懒申请，失败记录诊断，不阻塞终端。
+- 边界：Kitty OSC 99 暂不支持；UI 真正退出后仅持久 host 存活时不发系统通知。两者均作为后续可扩展项，不改变终端协议与持久化模型。
+- 重装占用：Windows NSIS 安装/卸载前钩子读取 `$INSTDIR`，仅匹配可执行路径位于该目录内的进程（包括 aiTerm、Node terminal-host、OpenConsole 等），排除安装器/卸载器自身 PID；32 位 NSIS 通过 `$WINDIR\Sysnative\...\powershell.exe` 调用 64 位 PowerShell。交互模式在发现进程时提示重新安装/卸载会关闭应用及后台终端会话；确认后强制结束并轮询等待（上限 8 秒）；静默模式自动执行；超时或检查失败则中止并显示明确原因。该处理替代依赖 Restart Manager 关闭隐藏到托盘的 aiTerm，避免 `node.exe`/`node-pty`/ConPTY 文件占用导致安装失败。
+- 验收：覆盖通知解析/去重/路由/快照不重放/attach 实时转发自动化测试，以及 Windows 安装包在应用运行、仅后台 host 运行、静默安装、取消确认和无法关闭进程场景下的人工烟雾测试；32 位 NSIS 钩子真实进程烟雾已通过（安装目录内 64 位 Node 被关闭、目录外 Node 不受影响）；macOS 验证首次权限申请与后台 Tab 提醒。
