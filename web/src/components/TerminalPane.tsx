@@ -17,6 +17,10 @@ import { cliNotificationService } from '../services/cliNotificationService';
 import { diagnosticsService } from '../services/diagnostics';
 import { terminalRegistry } from '../services/terminalRegistry';
 import { terminalService, toApiError } from '../services/terminalService';
+import {
+  createSelectionAutoCopy,
+  terminalClipboardAction,
+} from '../terminalClipboard';
 import type { CreateResult, SnapshotResult } from '../types';
 
 export type PaneState = 'starting' | 'running' | 'exited' | 'failed';
@@ -117,6 +121,8 @@ export function TerminalPane({
     let detachRegistry: (() => void) | null = null;
     let inputDisposable: { dispose(): void } | null = null;
     let titleDisposable: { dispose(): void } | null = null;
+    let selectionDisposable: { dispose(): void } | null = null;
+    let selectionEndListener: (() => void) | null = null;
     let resizeObserver: ResizeObserver | null = null;
     let terminal: Terminal | null = null;
     let fit: FitAddon | null = null;
@@ -575,6 +581,21 @@ export function TerminalPane({
       const activeTerminal = terminal;
       terminalRef.current = terminal;
       fitRef.current = fit;
+      const selectionAutoCopy = createSelectionAutoCopy(
+        (text) => navigator.clipboard.writeText(text),
+        (error) => diagnosticsService.record(
+          'warn',
+          'CLIPBOARD_COPY_FAILED',
+          toApiError(error).message,
+        ),
+      );
+      selectionDisposable = activeTerminal.onSelectionChange(() => {
+        selectionAutoCopy.updateSelection(activeTerminal.getSelection());
+      });
+      selectionEndListener = () => selectionAutoCopy.copyPendingSelection();
+      document.addEventListener('pointerup', selectionEndListener);
+      document.addEventListener('mouseup', selectionEndListener);
+      document.addEventListener('keyup', selectionEndListener);
       if (activeRef.current) {
         requestAnimationFrame(() => activeTerminal.focus());
       }
@@ -653,6 +674,12 @@ export function TerminalPane({
       window.removeEventListener('pagehide', pageHideListener);
       inputDisposable?.dispose();
       titleDisposable?.dispose();
+      selectionDisposable?.dispose();
+      if (selectionEndListener) {
+        document.removeEventListener('pointerup', selectionEndListener);
+        document.removeEventListener('mouseup', selectionEndListener);
+        document.removeEventListener('keyup', selectionEndListener);
+      }
       sessionIdRef.current = null;
       detachRegistry?.();
       detachRegistry = null;
@@ -850,50 +877,28 @@ function handleTerminalKeyEvent(event: KeyboardEvent, terminal: Terminal): boole
   if (event.type !== 'keydown') {
     return true;
   }
-  const key = event.key.toLowerCase();
-  const isMac = /Mac|iPhone|iPad/i.test(navigator.platform);
-  const copyShortcut = isMac
-    ? event.metaKey && key === 'c'
-    : (event.ctrlKey && event.shiftKey && key === 'c')
-      || (event.ctrlKey && !event.shiftKey && key === 'c' && terminal.hasSelection());
-  const pasteShortcut = isMac
-    ? event.metaKey && key === 'v'
-    : event.ctrlKey && event.shiftKey && key === 'v';
-
-  if (copyShortcut) {
-    if (!terminal.hasSelection()) {
-      return true;
-    }
+  const action = terminalClipboardAction(
+    event,
+    navigator.platform,
+    terminal.hasSelection(),
+  );
+  if (action === 'copy') {
     const selection = terminal.getSelection();
-    if (selection) {
-      event.preventDefault();
-      if (!navigator.clipboard?.writeText) {
-        diagnosticsService.record('warn', 'CLIPBOARD_UNAVAILABLE', 'clipboard write unavailable');
-        return false;
-      }
-      void navigator.clipboard.writeText(selection).catch((error: unknown) => {
-        diagnosticsService.record('warn', 'CLIPBOARD_COPY_FAILED', toApiError(error).message);
-      });
-      return false;
-    }
-    return true;
-  }
-
-  if (pasteShortcut) {
     event.preventDefault();
-    if (!navigator.clipboard?.readText) {
-      diagnosticsService.record('warn', 'CLIPBOARD_UNAVAILABLE', 'clipboard read unavailable');
+    if (!selection) {
       return false;
     }
-    void navigator.clipboard.readText()
-      .then((text) => {
-        if (text) {
-          terminal.paste(text);
-        }
-      })
-      .catch((error: unknown) => {
-        diagnosticsService.record('warn', 'CLIPBOARD_PASTE_FAILED', toApiError(error).message);
-      });
+    if (!navigator.clipboard?.writeText) {
+      diagnosticsService.record('warn', 'CLIPBOARD_UNAVAILABLE', 'clipboard write unavailable');
+      return false;
+    }
+    void navigator.clipboard.writeText(selection).catch((error: unknown) => {
+      diagnosticsService.record('warn', 'CLIPBOARD_COPY_FAILED', toApiError(error).message);
+    });
+    return false;
+  }
+  if (action === 'paste') {
+    // Let the WebView emit a native paste event without encoding Meta+V as terminal input.
     return false;
   }
   return true;

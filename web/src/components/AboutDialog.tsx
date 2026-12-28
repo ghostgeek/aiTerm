@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
-import appIconUrl from '../assets/aiterm-icon.svg';
+import appIconUrl from '../assets/aiterm-icon.svg?no-inline';
 
 interface AboutDialogProps {
   onClose: () => void;

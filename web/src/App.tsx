@@ -65,6 +65,7 @@ import {
 } from './services/cliSessionService';
 import { diagnosticsService } from './services/diagnostics';
 import { terminalService, toApiError } from './services/terminalService';
+import { isMacPlatform, matchesGlobalShortcut } from './keyboardShortcuts';
 import type { HostStatus } from './types';
 import {
   assignWorkspaceToLayout,
@@ -1106,10 +1107,10 @@ export function App() {
       ) {
         return;
       }
-      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey) {
+      const key = event.key.toLowerCase();
+      if (!matchesGlobalShortcut(event, key, navigator.platform)) {
         return;
       }
-      const key = event.key.toLowerCase();
       if (key === 't') {
         event.preventDefault();
         actionsRef.current.addTerminal();
@@ -1250,7 +1251,7 @@ export function App() {
           <button
             className="toolbar-button"
             type="button"
-            title="设置（Ctrl/Cmd+Shift+,）"
+            title={isMacPlatform(navigator.platform) ? '设置（⌘+,）' : '设置（Ctrl+Shift+,）'}
             onClick={() => setShowSettings(true)}
           >
             设置

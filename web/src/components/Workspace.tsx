@@ -34,6 +34,7 @@ import type {
   TerminalTab,
 } from '../layout/types';
 import type { AppSettings } from '../settings';
+import { splitModifierLabel } from '../keyboardShortcuts';
 import { TerminalPane, type PaneState } from './TerminalPane';
 
 interface WorkspaceProps {
@@ -506,7 +507,7 @@ export function Workspace({
                           aria-label={`${tab.title}，${workspaceLabel}，${runtime.state}`}
                           tabIndex={0}
                           draggable={!editing}
-                          title={`${tab.title} · ${workspaceLabel} · ${runtime.state}${runtime.meta ? ` · ${runtime.meta}` : ''}\n拖动标签或按 Alt+Shift+方向键可左右/上下分屏；双击重命名`}
+                          title={`${tab.title} · ${workspaceLabel} · ${runtime.state}${runtime.meta ? ` · ${runtime.meta}` : ''}\n拖动标签或按 ${splitModifierLabel(navigator.platform)}+Shift+方向键可左右/上下分屏；双击重命名`}
                           onMouseDown={() => onActivateTab(pane.id, tab.id)}
                           onFocus={(event) => {
                             if (event.target === event.currentTarget) {
