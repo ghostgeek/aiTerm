@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "aiTerm",
+  "version": "0.1.0",
+  "identifier": "com.aiterm.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev --workspace web",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build:web && npm run stage:runtime",
+    "frontendDist": "../web/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "aiTerm",
+        "width": 1100,
+        "height": 720,
+        "minWidth": 720,
+        "minHeight": 480,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "resources": [
+      "runtime/node/",
+      "runtime/terminal-host/"
+    ]
+  }
+}

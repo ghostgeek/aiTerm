@@ -1,0 +1,9 @@
+node_modules/
+dist/
+target/
+release/
+web/dist/
+terminal-host/dist/
+src-tauri/runtime/
+.DS_Store
+*.log

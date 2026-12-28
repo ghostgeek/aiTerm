@@ -1,0 +1,50 @@
+{
+  "ok": true,
+  "generatedAt": "2026-12-25T04:43:21.106Z",
+  "platform": "win32",
+  "arch": "x64",
+  "osRelease": "10.0.19045",
+  "osVersion": "Windows 10 Pro",
+  "node": "v24.22.3",
+  "concurrency": 9,
+  "host": {
+    "version": "0.1.0",
+    "nodePty": "1.1.0",
+    "conpty": "1.23.251008001"
+  },
+  "durationMs": 67307,
+  "checks": [
+    {
+      "name": "handshake",
+      "ok": true,
+      "nodePty": "1.1.0",
+      "conpty": "1.23.251008001"
+    },
+    {
+      "name": "shell-output-and-resize",
+      "ok": true
+    },
+    {
+      "name": "utf8-output",
+      "ok": true,
+      "finalSeq": 3
+    },
+    {
+      "name": "powershell",
+      "ok": true,
+      "exitCode": 0
+    },
+    {
+      "name": "9-concurrent-sessions",
+      "ok": true,
+      "sessions": 9,
+      "maxKillDurationMs": 77
+    },
+    {
+      "name": "create-close-cycles",
+      "ok": true,
+      "cycles": 50,
+      "totalMs": 53863
+    }
+  ]
+}
