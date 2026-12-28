@@ -54,6 +54,41 @@ npm run build:installer
 
 产物位于 `src-tauri/target/release/bundle/nsis/aiTerm_0.1.2_x64-setup.exe`，本机测试包同步到 `release/aiTerm_0.1.2_x64-setup.exe`；构建过程会先把 Node 24、`terminal-host`、`node-pty` 与当前架构的 ConPTY 组件 staging 到 `src-tauri/runtime/`。
 
+### macOS Apple Silicon 本机包
+
+构建仅供本机使用的 arm64 `.app`（不生成 DMG/PKG，不做签名或公证）：
+
+```sh
+PATH="$HOME/.cargo/bin:$PATH" npx tauri build --target aarch64-apple-darwin --bundles app
+```
+
+产物位于 `src-tauri/target/aarch64-apple-darwin/release/bundle/macos/aiTerm.app`。
+
+#### 本机依赖缓存
+
+当前验证机的 Cargo home 是 `/Users/xp/.cargo`。Rust crates 使用 rsproxy registry id `rsproxy.cn-e3de039b2554c837`，缓存分为：
+
+- `.crate` 下载包：`/Users/xp/.cargo/registry/cache/rsproxy.cn-e3de039b2554c837/`
+- 解压后的 crate 源码：`/Users/xp/.cargo/registry/src/rsproxy.cn-e3de039b2554c837/`
+- sparse index 元数据：`/Users/xp/.cargo/registry/index/rsproxy.cn-e3de039b2554c837/`
+- 本机 Rust 工具链：`/Users/xp/.rustup/toolchains/1.101.0-aarch64-apple-darwin/`
+
+例如 `serde_derive` 已缓存于 `cache/rsproxy.cn-e3de039b2554c837/serde_derive-1.0.230.crate` 和 `src/rsproxy.cn-e3de039b2554c837/serde_derive-1.0.230/`。Cargo.lock 记录的仍是 crates.io；离线构建若直接按 crates.io 查索引，可能报 `no matching package named serde_derive`，即使 rsproxy 缓存里已有该包。
+
+使用现有 rsproxy 缓存离线构建时，在命令行临时映射 registry（不会写入项目配置）：
+
+```sh
+PATH="$HOME/.cargo/bin:$PATH" npx tauri build \
+  --target aarch64-apple-darwin \
+  --bundles app \
+  -- \
+  --offline \
+  --config 'source.crates-io.replace-with="rsproxy"' \
+  --config 'source.rsproxy.registry="sparse+https://rsproxy.cn/index/"'
+```
+
+本次 npm 下载缓存位于 `/private/tmp/aiterm-npm-cache/`；解压后的 npm 依赖位于项目根目录 `node_modules/`。
+
 开发模式启动：
 
 ```powershell

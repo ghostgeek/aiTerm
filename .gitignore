@@ -7,3 +7,5 @@ terminal-host/dist/
 src-tauri/runtime/
 .DS_Store
 *.log
+.idea
+.cargo/

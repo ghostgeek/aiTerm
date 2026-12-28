@@ -1,15 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="background" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#13263b" />
-      <stop offset="1" stop-color="#07111f" />
-    </linearGradient>
     <linearGradient id="prompt" x1="150" y1="196" x2="372" y2="332" gradientUnits="userSpaceOnUse">
       <stop stop-color="#42f0d1" />
       <stop offset="1" stop-color="#77e9b6" />
     </linearGradient>
   </defs>
-  <rect width="512" height="512" fill="url(#background)" />
   <rect x="52" y="58" width="408" height="396" rx="48" fill="#101d2c" stroke="#40546a" stroke-opacity=".8" stroke-width="4" />
   <path d="M54 151h404" stroke="#34475c" stroke-width="4" />
   <circle cx="91" cy="105" r="9" fill="#ff7777" />
