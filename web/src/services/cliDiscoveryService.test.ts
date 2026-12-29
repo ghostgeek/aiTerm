@@ -18,6 +18,8 @@ describe('CLI discovery service', () => {
     invokeMock.mockResolvedValue([
       { command: 'opencode', path: 'C:\\Tools\\opencode.cmd' },
       { command: 'qodercn', path: 'C:\\Tools\\qodercn.exe' },
+      { command: 'codebuddy', path: 'C:\\Tools\\codebuddy.cmd' },
+      { command: 'trae', path: null },
       { command: 'claude', path: null },
     ]);
 
@@ -34,6 +36,16 @@ describe('CLI discovery service', () => {
       available: true,
       command: 'qodercn',
       path: 'C:\\Tools\\qodercn.exe',
+    });
+    expect(tools.find((tool) => tool.id === 'codebuddy')).toMatchObject({
+      available: true,
+      command: 'codebuddy',
+      path: 'C:\\Tools\\codebuddy.cmd',
+    });
+    expect(tools.find((tool) => tool.id === 'trae')).toMatchObject({
+      available: false,
+      command: 'trae',
+      path: null,
     });
     expect(tools.find((tool) => tool.id === 'claude')).toMatchObject({
       available: false,

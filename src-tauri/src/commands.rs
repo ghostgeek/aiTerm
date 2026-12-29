@@ -629,6 +629,11 @@ mod tests {
         assert!(is_safe_cli_command("opencode"));
         assert!(is_safe_cli_command("cursor-agent"));
         assert!(is_safe_cli_command("qwen2.5"));
+        assert!(is_safe_cli_command("claude"));
+        assert!(is_safe_cli_command("codex"));
+        assert!(is_safe_cli_command("qodercn"));
+        assert!(is_safe_cli_command("codebuddy"));
+        assert!(is_safe_cli_command("trae"));
         assert!(!is_safe_cli_command(""));
         assert!(!is_safe_cli_command(".hidden"));
         assert!(!is_safe_cli_command("../opencode"));
@@ -665,7 +670,12 @@ mod tests {
         };
 
         let results = discover_cli_commands_in_path(
-            &["opencode".to_string(), "missing-cli".to_string()],
+            &[
+                "opencode".to_string(),
+                "codebuddy".to_string(),
+                "trae".to_string(),
+                "missing-cli".to_string(),
+            ],
             std::slice::from_ref(&root),
             &extensions,
         );
@@ -673,8 +683,12 @@ mod tests {
         let reported = results[0].path.as_deref().expect("opencode path");
         assert!(std::path::Path::new(reported).is_file());
         assert!(reported.eq_ignore_ascii_case(&executable.to_string_lossy()));
-        assert_eq!(results[1].command, "missing-cli");
+        assert_eq!(results[1].command, "codebuddy");
         assert_eq!(results[1].path, None);
+        assert_eq!(results[2].command, "trae");
+        assert_eq!(results[2].path, None);
+        assert_eq!(results[3].command, "missing-cli");
+        assert_eq!(results[3].path, None);
         let _ = fs::remove_dir_all(root);
     }
 }

@@ -1,20 +1,27 @@
 import { useEffect, useState } from 'react';
-import { normalizeSettings, type AppSettings } from '../settings';
+import {
+  normalizeSettings,
+  type AppSettings,
+} from '../settings';
+import type { CliToolStatus } from '../cliTools';
 
 interface SettingsDialogProps {
   settings: AppSettings;
-  platform: string | null;
+  cliTools: CliToolStatus[];
   onSave: (settings: AppSettings) => void;
+  onRefreshCliTools: () => Promise<void>;
   onClose: () => void;
 }
 
 export function SettingsDialog({
   settings,
-  platform,
+  cliTools,
   onSave,
+  onRefreshCliTools,
   onClose,
 }: SettingsDialogProps) {
   const [draft, setDraft] = useState(settings);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -26,16 +33,17 @@ export function SettingsDialog({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const setField = <Key extends keyof AppSettings>(
-    key: Key,
-    value: AppSettings[Key],
-  ): void => {
-    setDraft((current) => ({ ...current, [key]: value }));
+  const refreshCliTools = async (): Promise<void> => {
+    if (refreshing) {
+      return;
+    }
+    setRefreshing(true);
+    try {
+      await onRefreshCliTools();
+    } finally {
+      setRefreshing(false);
+    }
   };
-
-  const shellHint = platform === 'windows'
-    ? '留空使用 cmd.exe；也可填写 powershell.exe 或 pwsh.exe'
-    : '留空使用系统默认 shell';
 
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
@@ -60,121 +68,56 @@ export function SettingsDialog({
           }}
         >
           <div className="settings-grid">
-            <label className="field field--wide">
-              <span>默认 shell</span>
-              <input
-                value={draft.defaultShell}
-                placeholder={platform === 'windows' ? 'cmd.exe' : '系统默认'}
-                onChange={(event) => setField('defaultShell', event.target.value)}
-              />
-              <small>{shellHint}</small>
-            </label>
-            <label className="field field--wide">
-              <span>默认工作目录</span>
-              <input
-                value={draft.defaultCwd}
-                placeholder="留空使用用户主目录"
-                onChange={(event) => setField('defaultCwd', event.target.value)}
-              />
-            </label>
-            <label className="field field--wide">
-              <span>字体</span>
-              <input
-                value={draft.fontFamily}
-                onChange={(event) => setField('fontFamily', event.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span>字号</span>
-              <input
-                type="number"
-                min={8}
-                max={32}
-                value={draft.fontSize}
-                onChange={(event) => setField('fontSize', Number(event.target.value))}
-              />
-            </label>
-            <label className="field">
-              <span>行高</span>
-              <input
-                type="number"
-                min={0.9}
-                max={2}
-                step={0.1}
-                value={draft.lineHeight}
-                onChange={(event) => setField('lineHeight', Number(event.target.value))}
-              />
-            </label>
-            <label className="field">
-              <span>滚动缓冲行数</span>
-              <input
-                type="number"
-                min={0}
-                max={100_000}
-                step={500}
-                value={draft.scrollback}
-                onChange={(event) => setField('scrollback', Number(event.target.value))}
-              />
-            </label>
-            <label className="field">
-              <span>渲染器</span>
-              <select
-                value={draft.rendererMode}
-                onChange={(event) => setField(
-                  'rendererMode',
-                  event.target.value === 'dom' ? 'dom' : 'auto',
-                )}
-              >
-                <option value="auto">自动 GPU（失败回退 DOM）</option>
-                <option value="dom">强制 DOM</option>
-              </select>
-            </label>
-            <label className="field">
-              <span>主题</span>
-              <select
-                value={draft.theme}
-                onChange={(event) => setField(
-                  'theme',
-                  event.target.value === 'light' ? 'light' : 'dark',
-                )}
-              >
-                <option value="dark">深色</option>
-                <option value="light">浅色</option>
-              </select>
-            </label>
-            <label className="checkbox-field">
-              <input
-                type="checkbox"
-                checked={draft.cursorBlink}
-                onChange={(event) => setField('cursorBlink', event.target.checked)}
-              />
-              <span>光标闪烁</span>
-            </label>
-            <label className="checkbox-field">
-              <input
-                type="checkbox"
-                checked={draft.screenReaderMode}
-                onChange={(event) => setField('screenReaderMode', event.target.checked)}
-              />
-              <span>屏幕阅读器模式</span>
-            </label>
-            <label className="checkbox-field">
-              <input
-                type="checkbox"
-                checked={draft.macOptionIsMeta}
-                onChange={(event) => setField('macOptionIsMeta', event.target.checked)}
-              />
-              <span>macOS Option 作为 Meta</span>
-            </label>
+            <section className="settings-section field--wide" aria-labelledby="settings-cli-title">
+              <header className="settings-section-header">
+                <h3 id="settings-cli-title">支持的 CLI</h3>
+                <button
+                  className="toolbar-button"
+                  type="button"
+                  disabled={refreshing}
+                  onClick={() => void refreshCliTools()}
+                >
+                  {refreshing ? '正在检测…' : '重新检测'}
+                </button>
+              </header>
+              <ul className="settings-cli-list">
+                {cliTools.map((tool) => (
+                  <li
+                    className="settings-cli-item"
+                    key={tool.id}
+                    title={tool.path ?? `${tool.command} 未在 PATH 中检测到`}
+                  >
+                    <span
+                      className="settings-cli-glyph"
+                      style={{
+                        backgroundColor: tool.background,
+                        color: tool.foreground,
+                      }}
+                      aria-hidden="true"
+                    >
+                      {tool.glyph}
+                    </span>
+                    <span className="settings-cli-details">
+                      <strong>{tool.name}</strong>
+                      <code>{tool.command}</code>
+                    </span>
+                    <span
+                      className={`settings-cli-status${tool.available ? ' settings-cli-status--available' : ''}`}
+                    >
+                      {tool.available ? '已检测' : '未检测到'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
             <div className="field field--wide">
               <label className="checkbox-field">
                 <input
                   type="checkbox"
                   checked={draft.systemNotifications}
-                  onChange={(event) => setField(
-                    'systemNotifications',
-                    event.target.checked,
-                  )}
+                  onChange={(event) => setDraft({
+                    systemNotifications: event.target.checked,
+                  })}
                 />
                 <span>系统通知</span>
               </label>

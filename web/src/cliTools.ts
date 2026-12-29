@@ -22,7 +22,7 @@ export type CliConversationProvider = (typeof CLI_CONVERSATION_PROVIDERS)[number
 export const CLI_TOOL_DEFINITIONS: readonly CliToolDefinition[] = [
   {
     id: 'claude',
-    name: 'Claude',
+    name: 'Claude Code',
     command: 'claude',
     glyph: 'C',
     description: 'Claude Code',
@@ -39,6 +39,33 @@ export const CLI_TOOL_DEFINITIONS: readonly CliToolDefinition[] = [
     background: '#1f3a33',
     foreground: '#91e6c4',
     alwaysOffer: true,
+  },
+  {
+    id: 'qoder',
+    name: 'Qoder',
+    command: 'qodercn',
+    glyph: 'Q',
+    description: 'Qoder CLI',
+    background: '#183b28',
+    foreground: '#7fe6a1',
+  },
+  {
+    id: 'codebuddy',
+    name: 'CodeBuddy CLI',
+    command: 'codebuddy',
+    glyph: 'B',
+    description: 'CodeBuddy CLI',
+    background: '#3b3021',
+    foreground: '#ffcf83',
+  },
+  {
+    id: 'trae',
+    name: 'Trae CLI',
+    command: 'trae',
+    glyph: 'T',
+    description: 'Trae CLI',
+    background: '#183c40',
+    foreground: '#8de8df',
   },
   {
     id: 'opencode',
@@ -75,15 +102,6 @@ export const CLI_TOOL_DEFINITIONS: readonly CliToolDefinition[] = [
     description: 'Qwen Code CLI',
     background: '#3c2c45',
     foreground: '#ffb8ec',
-  },
-  {
-    id: 'qoder',
-    name: 'Qoder',
-    command: 'qodercn',
-    glyph: 'Q',
-    description: 'Qoder CN CLI',
-    background: '#183b28',
-    foreground: '#7fe6a1',
   },
   {
     id: 'goose',

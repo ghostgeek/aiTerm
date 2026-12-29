@@ -12,7 +12,7 @@ aiTerm 是一个基于 Tauri 2 的多终端桌面客户端原型。当前仓库�
 - CLI 系统通知：实时解析终端 OSC 7501、OSC 9（忽略 `9;4;...` 进度）、OSC 777 与 BEL，设置项“系统通知”默认开启；窗口未激活或来源 Tab 不在前台时，授权/回答/完成/出错/显式提醒会调用 Tauri notification 插件发送系统通知。通知文本清洗并截断，按通知键 5 秒、按会话 1.5 秒去重；snapshot 回放不触发通知，权限或发送失败只记录诊断错误。Kitty OSC 99 与“UI 退出后仅持久 host 存活”场景暂不支持。
 - 运行中重装/卸载：Windows NSIS 安装/卸载前钩子按安装目录路径检测 aiTerm、后台 Node/terminal-host 与 OpenConsole 等进程；交互模式提示重新安装/卸载会关闭应用及后台终端会话，确认后终止并等待退出（上限 8 秒），静默模式自动执行，无法关闭时中止并显示明确错误。该处理避免 `node.exe`、node-pty `.node` 与 ConPTY 文件被占用导致的安装失败，且不会按 `node.exe` 名称误杀用户其他 Node 进程。32 位 NSIS 在 64 位 Windows 上通过 `$WINDIR\Sysnative\...\powershell.exe` 调用 64 位 PowerShell，确保能读取并终止 64 位 aiTerm/Node 进程。
 - `TerminalRegistry`：全局事件路由、pre-attach、512 KB/64 条写队列、快照恢复、快照解析期输入闸门、`finalSeq` 对齐、ACK 聚合和退出墓碑；TerminalPane 在稳定平铺层按 `tabId` 挂载，拖拽分屏和切换工作区不重建 xterm/PTY。
-- 设置与诊断：默认 shell/cwd、字体、主题、滚动缓冲、自动 GPU/强制 DOM；`workspaces.json` v2 保存工作区和唯一全局布局快照，`conversations.json` v1 保存 CLI 会话偏好，兼容合并 v1 工作区快照与旧 `layout.json`，支持 `.bak` 备份与损坏隔离；删除工作区保留运行会话并标记为未分组；诊断不包含终端正文。会话默认容量 16、可配置至 64，不设产品级 4 会话上限。
+- 设置与诊断：终端外观、shell 与工作目录使用应用默认值；设置页展示 CLI 支持目录和本机检测状态（Claude Code、Codex、Qoder、CodeBuddy CLI、Trae CLI 等），系统通知可单独开关；`workspaces.json` v2 保存工作区和唯一全局布局快照，`conversations.json` v1 保存 CLI 会话偏好，兼容合并 v1 工作区快照与旧 `layout.json`，支持 `.bak` 备份与损坏隔离；删除工作区保留运行会话并标记为未分组；诊断不包含终端正文。会话默认容量 16、可配置至 64，不设产品级 4 会话上限。
 
 - 智能体会话拖放：将已打开的 CLI 会话标签拖到窗格边缘即可分屏，拖到其他窗格的标签栏可合并回标签页；左侧历史会话也可直接拖入窗格，按放置位置作为标签打开或分屏打开，已打开的会话会复用原终端。
 
@@ -52,7 +52,7 @@ $env:Path="C:\Users\Administrator\.cargo\bin;$env:Path"
 npm run build:installer
 ```
 
-产物位于 `src-tauri/target/release/bundle/nsis/aiTerm_0.1.2_x64-setup.exe`，本机测试包同步到 `release/aiTerm_0.1.2_x64-setup.exe`；构建过程会先把 Node 24、`terminal-host`、`node-pty` 与当前架构的 ConPTY 组件 staging 到 `src-tauri/runtime/`。
+产物位于 `src-tauri/target/release/bundle/nsis/aiTerm_0.1.3_x64-setup.exe`，本机测试包同步到 `release/aiTerm_0.1.3_x64-setup.exe`；构建过程会先把 Node 24、`terminal-host`、`node-pty` 与当前架构的 ConPTY 组件 staging 到 `src-tauri/runtime/`。
 
 ### macOS Apple Silicon 本机包
 
@@ -118,6 +118,6 @@ cargo test --manifest-path src-tauri/Cargo.toml
 - Windows 10 x64 最低基线已定版为 1903+；1809 不再作为支持或验收项。当前尚未在 macOS Apple Silicon 上验收。
 - 尚未完成 IME/DPI、TUI、长时间稳定性、stdio 兼容路径 Job Object 后代进程清理、持久 host 异常残留与 P0 性能门槛测量。
 - 当前 NSIS 安装器已随包 Node 24、`terminal-host`、`node-pty` 1.1.0 与 ConPTY 组件，并包含安装/卸载前运行中进程清理钩子；安装器尚未签名，仅适合本机测试。已通过 32 位 NSIS 钩子真实进程烟雾（安装目录内 64 位 Node 被关闭、目录外 Node 不受影响），完整 UI/后台 host、取消确认与失败中止场景仍待人工安装卸载烟雾验收。
-- 最新本机测试安装包：`release/aiTerm_0.1.2_x64-setup.exe`，26,947,287 字节，SHA-256 `79197217285C69F99397FD8F2945593C0B87510DE759FD39FD3E10EE26A63208`。
+- 最新本机测试安装包：`release/aiTerm_0.1.3_x64-setup.exe`，26,937,191 字节，SHA-256 `A149AB66BB750A41AB70A2DFBE66C26FA564CD4AC8AAA8B3015D859D92B78806`。
 - CLI 自动发现只覆盖应用进程继承的 `PATH`（Windows 同时按 `PATHEXT` 匹配）；若 CLI 安装后未进入当前用户/进程 `PATH`，需修正 PATH 并重启应用后才能检测。Windows 上默认 shell 与检测使用同一继承环境，CLI 启动命令由 shell 解析。
 - 设计基线见 `docs/multi-terminal-client-production-design.md`，开发计划见 `docs/development-plan.md`，本机证据见 `docs/perf/0.1.0/p0/`。

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, normalizeSettings } from './settings';
+import {
+  DEFAULT_SETTINGS,
+  normalizeSettings,
+  serializeSettings,
+  TERMINAL_DEFAULTS,
+} from './settings';
 
 describe('settings normalization', () => {
   it('falls back to defaults for missing values', () => {
@@ -7,26 +12,39 @@ describe('settings normalization', () => {
     expect(normalizeSettings({}).settings).toEqual(DEFAULT_SETTINGS);
   });
 
-  it('clamps numeric values and normalizes enums', () => {
-    const { settings } = normalizeSettings({
-      fontSize: 200,
-      lineHeight: 0.1,
-      scrollback: 999_999,
-      rendererMode: 'webgl',
-      theme: 'neon',
-      defaultShell: '  cmd.exe  ',
+  it('ignores retired terminal preferences and preserves notifications', () => {
+    const result = normalizeSettings({
+      version: 1,
+      settings: {
+        defaultShell: 'pwsh.exe',
+        defaultCwd: 'C:\\work',
+        fontSize: 200,
+        theme: 'light',
+        systemNotifications: false,
+      },
     });
-    expect(settings.fontSize).toBe(32);
-    expect(settings.lineHeight).toBe(0.9);
-    expect(settings.scrollback).toBe(100_000);
-    expect(settings.rendererMode).toBe('auto');
-    expect(settings.theme).toBe('dark');
-    expect(settings.defaultShell).toBe('cmd.exe');
+    expect(result.settings).toEqual({ systemNotifications: false });
+    expect(result.changed).toBe(true);
   });
 
   it('preserves the system notification preference', () => {
     expect(DEFAULT_SETTINGS.systemNotifications).toBe(true);
     expect(normalizeSettings({ systemNotifications: false }).settings.systemNotifications)
       .toBe(false);
+    expect(normalizeSettings(serializeSettings({ systemNotifications: false })).changed)
+      .toBe(false);
+  });
+
+  it('keeps terminal behavior at fixed application defaults', () => {
+    expect(TERMINAL_DEFAULTS).toMatchObject({
+      fontSize: 14,
+      lineHeight: 1.2,
+      scrollback: 5_000,
+      rendererMode: 'auto',
+      theme: 'dark',
+      cursorBlink: true,
+      screenReaderMode: false,
+      macOptionIsMeta: true,
+    });
   });
 });

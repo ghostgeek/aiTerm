@@ -380,7 +380,7 @@ export function App() {
         const defaultWorkspace = createWorkspace(
           createId('workspace'),
           '默认工作区',
-          nextSettings.defaultCwd.trim() || null,
+          null,
         );
         nextSavedLayout = legacyResult.layout
           ? assignWorkspaceToLayout(legacyResult.layout, defaultWorkspace.id)
@@ -644,19 +644,10 @@ export function App() {
         return resolved;
       } catch {
         markDirectoryHealth(workspace.id, false);
-        showToast('工作区目录不可用，已改用默认启动目录');
+        showToast('工作区目录不可用，将使用系统默认目录');
       }
     }
-    const fallback = settingsRef.current.defaultCwd.trim();
-    if (!fallback) {
-      return null;
-    }
-    try {
-      return await validateDirectory(fallback);
-    } catch {
-      showToast('默认启动目录不可用，将使用进程当前目录');
-      return null;
-    }
+    return null;
   };
 
   const openTerminal = async (
@@ -1384,7 +1375,7 @@ export function App() {
                   className="workspace-empty-path"
                   title={activeWorkspace.directory ?? '未选择目录'}
                 >
-                  {activeWorkspace.directory ?? '未选择工作目录，将使用默认启动目录'}
+                  {activeWorkspace.directory ?? '未选择工作目录，将使用系统默认目录'}
                   {invalidWorkspaceIds.has(activeWorkspace.id) ? ' · 目录不可用' : ''}
                 </p>
               ) : null}
@@ -1434,7 +1425,8 @@ export function App() {
       {showSettings ? (
         <SettingsDialog
           settings={settings}
-          platform={host?.platform ?? null}
+          cliTools={cliTools}
+          onRefreshCliTools={refreshCliTools}
           onSave={(nextSettings) => {
             setSettings(nextSettings);
             setShowSettings(false);

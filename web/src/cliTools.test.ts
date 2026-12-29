@@ -17,14 +17,21 @@ describe('CLI terminal profiles', () => {
   it('accepts discovered catalog profiles and rejects arbitrary commands', () => {
     expect(isSupportedProfile('opencode')).toBe(true);
     expect(isSupportedProfile('qoder')).toBe(true);
+    expect(isSupportedProfile('codebuddy')).toBe(true);
+    expect(isSupportedProfile('trae')).toBe(true);
     expect(isSupportedProfile('cursor-agent')).toBe(true);
     expect(isSupportedProfile('not-a-cli')).toBe(false);
     expect(isSupportedProfile('opencode /c whoami')).toBe(false);
     expect(launchCommandForProfile('opencode')).toBe('opencode\r');
     expect(launchCommandForProfile('qoder')).toBe('qodercn\r');
+    expect(launchCommandForProfile('codebuddy')).toBe('codebuddy\r');
+    expect(launchCommandForProfile('trae')).toBe('trae\r');
     expect(launchCommandForProfile('shell')).toBeNull();
     expect(profileDisplayName('opencode')).toBe('OpenCode');
     expect(profileDisplayName('qoder')).toBe('Qoder');
+    expect(profileDisplayName('claude')).toBe('Claude Code');
+    expect(profileDisplayName('codebuddy')).toBe('CodeBuddy CLI');
+    expect(profileDisplayName('trae')).toBe('Trae CLI');
   });
 
   it('builds resume commands only from safe provider ids', () => {

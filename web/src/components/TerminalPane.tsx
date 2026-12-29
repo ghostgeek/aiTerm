@@ -8,7 +8,11 @@ import {
   resumeCommandForProfile,
 } from '../cliTools';
 import type { TerminalTab } from '../layout/types';
-import { TERMINAL_THEMES, type AppSettings } from '../settings';
+import {
+  TERMINAL_DEFAULTS,
+  TERMINAL_THEMES,
+  type AppSettings,
+} from '../settings';
 import {
   CliAttentionMonitor,
   type CliAttentionEvent,
@@ -73,7 +77,6 @@ export function TerminalPane({
   const fitRef = useRef<FitAddon | null>(null);
   const webglRef = useRef<WebglAddon | null>(null);
   const webglBlockedRef = useRef(false);
-  const previousRendererModeRef = useRef(settings.rendererMode);
   const sessionIdRef = useRef<string | null>(null);
   const stateRef = useRef<PaneState>('starting');
   const metaRef = useRef('');
@@ -216,8 +219,7 @@ export function TerminalPane({
         disposed ||
         !terminal ||
         webglRef.current ||
-        webglBlockedRef.current ||
-        settingsRef.current.rendererMode !== 'auto'
+        webglBlockedRef.current
       ) {
         return;
       }
@@ -238,8 +240,7 @@ export function TerminalPane({
           disposed ||
           !terminal ||
           webglRef.current ||
-          webglBlockedRef.current ||
-          settingsRef.current.rendererMode !== 'auto'
+          webglBlockedRef.current
         ) {
           return;
         }
@@ -347,9 +348,8 @@ export function TerminalPane({
         fit.fit();
         const cols = Math.max(1, terminal.cols);
         const rows = Math.max(1, terminal.rows);
-        const currentSettings = settingsRef.current;
-        const shell = tab.shell?.program ?? (currentSettings.defaultShell.trim() || undefined);
-        const cwd = tab.cwd ?? (currentSettings.defaultCwd.trim() || undefined);
+        const shell = tab.shell?.program ?? undefined;
+        const cwd = tab.cwd ?? undefined;
         const createNewSession = async (): Promise<CreateResult> => {
           const deadline = Date.now() + 4_000;
           while (true) {
@@ -561,19 +561,18 @@ export function TerminalPane({
       if (disposed || !containerRef.current) {
         return;
       }
-      const initial = settingsRef.current;
       terminal = new Xterm({
-        fontFamily: initial.fontFamily,
-        fontSize: initial.fontSize,
-        lineHeight: initial.lineHeight,
-        letterSpacing: initial.letterSpacing,
-        scrollback: initial.scrollback,
-        cursorBlink: initial.cursorBlink,
+        fontFamily: TERMINAL_DEFAULTS.fontFamily,
+        fontSize: TERMINAL_DEFAULTS.fontSize,
+        lineHeight: TERMINAL_DEFAULTS.lineHeight,
+        letterSpacing: TERMINAL_DEFAULTS.letterSpacing,
+        scrollback: TERMINAL_DEFAULTS.scrollback,
+        cursorBlink: TERMINAL_DEFAULTS.cursorBlink,
         cursorStyle: 'block',
         allowProposedApi: false,
-        macOptionIsMeta: initial.macOptionIsMeta,
-        screenReaderMode: initial.screenReaderMode,
-        theme: TERMINAL_THEMES[initial.theme],
+        macOptionIsMeta: TERMINAL_DEFAULTS.macOptionIsMeta,
+        screenReaderMode: TERMINAL_DEFAULTS.screenReaderMode,
+        theme: TERMINAL_THEMES[TERMINAL_DEFAULTS.theme],
       });
       fit = new Fit();
       terminal.loadAddon(fit);
@@ -618,7 +617,9 @@ export function TerminalPane({
         }, 500);
       });
 
-      await attachWebgl();
+      if (TERMINAL_DEFAULTS.rendererMode === 'auto') {
+        await attachWebgl();
+      }
       if (disposed || !terminal) {
         return;
       }
@@ -692,101 +693,6 @@ export function TerminalPane({
       currentTerminal?.dispose();
     };
   }, [tab.id]);
-
-  useEffect(() => {
-    const terminal = terminalRef.current;
-    if (!terminal) {
-      return;
-    }
-    terminal.options.fontFamily = settings.fontFamily;
-    terminal.options.fontSize = settings.fontSize;
-    terminal.options.lineHeight = settings.lineHeight;
-    terminal.options.letterSpacing = settings.letterSpacing;
-    terminal.options.scrollback = settings.scrollback;
-    terminal.options.cursorBlink = settings.cursorBlink;
-    terminal.options.macOptionIsMeta = settings.macOptionIsMeta;
-    terminal.options.screenReaderMode = settings.screenReaderMode;
-    terminal.options.theme = TERMINAL_THEMES[settings.theme];
-    requestAnimationFrame(() => syncSizeRef.current(true));
-  }, [
-    settings.cursorBlink,
-    settings.fontFamily,
-    settings.fontSize,
-    settings.letterSpacing,
-    settings.lineHeight,
-    settings.macOptionIsMeta,
-    settings.scrollback,
-    settings.screenReaderMode,
-    settings.theme,
-  ]);
-
-  useEffect(() => {
-    const terminal = terminalRef.current;
-    if (!terminal) {
-      previousRendererModeRef.current = settings.rendererMode;
-      return;
-    }
-    const previous = previousRendererModeRef.current;
-    previousRendererModeRef.current = settings.rendererMode;
-    if (settings.rendererMode === 'dom') {
-      const addon = webglRef.current;
-      webglRef.current = null;
-      if (addon) {
-        try {
-          addon.dispose();
-        } catch {
-          // Already disposed.
-        }
-      }
-      requestAnimationFrame(() => syncSizeRef.current(true));
-      return;
-    }
-    if (previous === 'dom') {
-      webglBlockedRef.current = false;
-      void import('@xterm/addon-webgl').then(({ WebglAddon: Webgl }) => {
-        if (webglRef.current || webglBlockedRef.current || !terminalRef.current) {
-          return;
-        }
-        const detection = detectWebgl2();
-        if (!detection.available) {
-          webglBlockedRef.current = true;
-          diagnosticsService.record(
-            'info',
-            'WEBGL_FALLBACK',
-            `DOM renderer selected: ${detection.reason}`,
-            sessionIdRef.current,
-          );
-          return;
-        }
-        const addon = new Webgl();
-        addon.onContextLoss(() => {
-          webglBlockedRef.current = true;
-          diagnosticsService.record(
-            'warn',
-            'WEBGL_CONTEXT_LOST',
-            'WebGL context lost; switched to DOM renderer',
-            sessionIdRef.current,
-          );
-          if (webglRef.current === addon) {
-            webglRef.current = null;
-            addon.dispose();
-          }
-          requestAnimationFrame(() => syncSizeRef.current(true));
-        });
-        terminalRef.current.loadAddon(addon);
-        webglRef.current = addon;
-        requestAnimationFrame(() => syncSizeRef.current(true));
-      }).catch((error: unknown) => {
-        webglBlockedRef.current = true;
-        diagnosticsService.record(
-          'warn',
-          'WEBGL_LOAD_FAILED',
-          `WebGL addon failed; using DOM renderer: ${toApiError(error).message}`,
-          sessionIdRef.current,
-        );
-      });
-    }
-  }, [settings.rendererMode]);
 
   useEffect(() => {
     if (fitSignal > 0) {

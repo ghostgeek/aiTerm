@@ -120,7 +120,7 @@ export function WorkspaceDialog({
               <input
                 value={directory}
                 maxLength={4_096}
-                placeholder="留空则使用默认启动目录"
+                placeholder="留空则使用系统默认目录"
                 disabled={busy}
                 onChange={(event) => setDirectory(event.target.value)}
               />
