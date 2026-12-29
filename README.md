@@ -54,6 +54,10 @@ npm run build:installer
 
 产物位于 `src-tauri/target/release/bundle/nsis/aiTerm_0.1.3_x64-setup.exe`，本机测试包同步到 `release/aiTerm_0.1.3_x64-setup.exe`；构建过程会先把 Node 24、`terminal-host`、`node-pty` 与当前架构的 ConPTY 组件 staging 到 `src-tauri/runtime/`。
 
+### GitHub Actions 多平台构建
+
+`.github/workflows/build-desktop.yml` 支持在 Actions 页面手动触发，或推送 `v*` tag 自动构建。Windows x64 NSIS 安装包和 macOS Apple Silicon DMG 分别作为 `aiTerm-windows-x64`、`aiTerm-macos-arm64` artifacts 上传，可从对应 workflow run 下载；macOS 包当前未签名或公证。
+
 ### macOS Apple Silicon 本机包
 
 构建仅供本机使用的 arm64 `.app`（不生成 DMG/PKG，不做签名或公证）：
