@@ -3,6 +3,8 @@ name: Build Desktop Packages
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     tags:
       - "v*"
 
@@ -46,18 +48,11 @@ jobs:
           retention-days: 14
 
   macos:
-    name: macOS Apple Silicon DMG
-    runs-on: macos-14
+    name: macOS x64 DMG
+    runs-on: macos-15-intel
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-
-      - name: Verify Apple Silicon runner
-        run: |
-          if [ "$(uname -m)" != "arm64" ]; then
-            echo "Expected an Apple Silicon runner; got $(uname -m)." >&2
-            exit 1
-          fi
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -68,7 +63,7 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin
+          targets: x86_64-apple-darwin
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
@@ -82,12 +77,12 @@ jobs:
         run: npm run build:host
 
       - name: Build macOS package
-        run: npm run tauri -- build --target aarch64-apple-darwin --bundles app,dmg
+        run: npm run tauri -- build --target x86_64-apple-darwin --bundles app,dmg
 
       - name: Upload macOS DMG
         uses: actions/upload-artifact@v4
         with:
-          name: aiTerm-macos-arm64
-          path: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          name: aiTerm-macos-x64
+          path: src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
           retention-days: 14

@@ -56,7 +56,7 @@ npm run build:installer
 
 ### GitHub Actions 多平台构建
 
-`.github/workflows/build-desktop.yml` 支持在 Actions 页面手动触发，或推送 `v*` tag 自动构建。Windows x64 NSIS 安装包和 macOS Apple Silicon DMG 分别作为 `aiTerm-windows-x64`、`aiTerm-macos-arm64` artifacts 上传，可从对应 workflow run 下载；macOS 包当前未签名或公证。
+`.github/workflows/build-desktop.yml` 支持在 Actions 页面手动触发，或 push 到 `main`/推送 `v*` tag 自动构建。Windows x64 NSIS 安装包和 macOS x64 DMG 分别作为 `aiTerm-windows-x64`、`aiTerm-macos-x64` artifacts 上传，可从对应 workflow run 下载；macOS x64 包可在 Apple Silicon 上通过 Rosetta 运行，当前未签名或公证。
 
 ### macOS Apple Silicon 本机包
 
