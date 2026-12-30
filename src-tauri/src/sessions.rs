@@ -36,15 +36,22 @@ pub struct CliSessionSummary {
 #[tauri::command]
 pub async fn list_cli_sessions(
     workspace_directory: String,
+    providers: Option<Vec<String>>,
 ) -> Result<Vec<CliSessionSummary>, ApiError> {
-    tauri::async_runtime::spawn_blocking(move || list_cli_sessions_sync(&workspace_directory))
-        .await
-        .map_err(|error| {
-            ApiError::new(
-                "SESSION_SCAN_FAILED",
-                format!("failed to scan CLI sessions: {error}"),
-            )
-        })?
+    let provider_filter = match providers {
+        Some(values) => Some(validate_provider_filter(values)?),
+        None => None,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        list_cli_sessions_sync(&workspace_directory, provider_filter.as_deref())
+    })
+    .await
+    .map_err(|error| {
+        ApiError::new(
+            "SESSION_SCAN_FAILED",
+            format!("failed to scan CLI sessions: {error}"),
+        )
+    })?
 }
 
 #[tauri::command]
@@ -59,31 +66,77 @@ pub async fn delete_cli_session(provider: String, external_id: String) -> Result
         })?
 }
 
-fn list_cli_sessions_sync(workspace_directory: &str) -> Result<Vec<CliSessionSummary>, ApiError> {
+fn validate_provider_filter(providers: Vec<String>) -> Result<Vec<String>, ApiError> {
+    if providers.len() > 5 {
+        return Err(ApiError::new(
+            "INVALID_PARAMS",
+            "at most 5 conversation providers may be queried",
+        ));
+    }
+    let mut unique = Vec::with_capacity(providers.len());
+    for provider in providers {
+        if !matches!(
+            provider.as_str(),
+            "claude" | "codex" | "qoder" | "codebuddy" | "opencode"
+        ) {
+            return Err(ApiError::new(
+                "INVALID_PARAMS",
+                format!("unsupported conversation provider: {provider}"),
+            ));
+        }
+        if !unique.contains(&provider) {
+            unique.push(provider);
+        }
+    }
+    Ok(unique)
+}
+
+fn list_cli_sessions_sync(
+    workspace_directory: &str,
+    providers: Option<&[String]>,
+) -> Result<Vec<CliSessionSummary>, ApiError> {
     let target = normalize_workspace_directory(workspace_directory)?;
     let mut sessions = Vec::new();
+    let includes = |provider: &str| {
+        providers
+            .map(|list| list.iter().any(|item| item == provider))
+            .unwrap_or(true)
+    };
 
-    if let Some(root) = claude_config_root() {
-        sessions.extend(collect_claude_sessions(&root.join("projects"), &target));
+    if includes("claude") {
+        if let Some(root) = claude_config_root() {
+            sessions.extend(collect_claude_sessions(&root.join("projects"), &target));
+        }
     }
-    if let Some(root) = codebuddy_config_root() {
-        sessions.extend(collect_codebuddy_sessions(&root.join("projects"), &target));
+    if includes("codebuddy") {
+        if let Some(root) = codebuddy_config_root() {
+            sessions.extend(collect_codebuddy_sessions(&root.join("projects"), &target));
+        }
     }
-    if let Some(root) = codex_home() {
-        sessions.extend(collect_codex_sessions(&root, &target));
+    if includes("codex") {
+        if let Some(root) = codex_home() {
+            sessions.extend(collect_codex_sessions(&root, &target));
+        }
     }
-    if let Some(executable) = resolve_cli_executable("opencode") {
-        let args = [
-            "session".to_string(),
-            "list".to_string(),
-            "--max-count".to_string(),
-            "200".to_string(),
-            "--format".to_string(),
-            "json".to_string(),
-        ];
-        if let Ok(output) = run_cli_output(&executable, &args) {
-            if output.status.success() {
-                sessions.extend(parse_opencode_sessions(&output.stdout, &target));
+    if includes("qoder") {
+        if let Some(root) = qoder_config_root() {
+            sessions.extend(collect_qoder_sessions(&root.join("projects"), &target));
+        }
+    }
+    if includes("opencode") {
+        if let Some(executable) = resolve_cli_executable("opencode") {
+            let args = [
+                "session".to_string(),
+                "list".to_string(),
+                "--max-count".to_string(),
+                "200".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+            ];
+            if let Ok(output) = run_cli_output(&executable, &args, Some(Path::new(&target))) {
+                if output.status.success() {
+                    sessions.extend(parse_opencode_sessions(&output.stdout, &target));
+                }
             }
         }
     }
@@ -102,7 +155,7 @@ fn delete_cli_session_sync(provider: &str, external_id: &str) -> Result<(), ApiE
             format!("{command} is not available in PATH"),
         )
     })?;
-    let output = run_cli_output(&executable, &args).map_err(|error| {
+    let output = run_cli_output(&executable, &args, None).map_err(|error| {
         ApiError::new(
             "CLI_DELETE_FAILED",
             format!("failed to execute {command}: {error}"),
@@ -153,6 +206,10 @@ fn delete_command_args(
             "UNSUPPORTED",
             "Claude Code does not expose an official session delete command",
         )),
+        "qoder" => Err(ApiError::new(
+            "UNSUPPORTED",
+            "Qoder CLI does not expose an official session delete command by id",
+        )),
         _ => Err(ApiError::new(
             "INVALID_PARAMS",
             format!("unsupported conversation provider: {provider}"),
@@ -190,7 +247,7 @@ fn normalize_workspace_directory(path: &str) -> Result<String, ApiError> {
 }
 
 fn validate_session_identity(provider: &str, external_id: &str) -> Result<(), ApiError> {
-    if !matches!(provider, "claude" | "codex" | "opencode") {
+    if !matches!(provider, "claude" | "qoder" | "codex" | "opencode") {
         return Err(ApiError::new(
             "INVALID_PARAMS",
             format!("unsupported conversation provider: {provider}"),
@@ -229,6 +286,10 @@ fn codebuddy_config_root() -> Option<PathBuf> {
     env_dir("CODEBUDDY_HOME").or_else(|| user_home_dir().map(|home| home.join(".codebuddy")))
 }
 
+fn qoder_config_root() -> Option<PathBuf> {
+    env_dir("QODER_CONFIG_DIR").or_else(|| user_home_dir().map(|home| home.join(".qoder-cn")))
+}
+
 fn env_dir(name: &str) -> Option<PathBuf> {
     env::var_os(name)
         .filter(|value| !value.is_empty())
@@ -257,6 +318,10 @@ fn collect_claude_sessions(projects_root: &Path, target: &str) -> Vec<CliSession
 
 fn collect_codebuddy_sessions(projects_root: &Path, target: &str) -> Vec<CliSessionSummary> {
     collect_project_jsonl_sessions(projects_root, target, "codebuddy", "CodeBuddy")
+}
+
+fn collect_qoder_sessions(projects_root: &Path, target: &str) -> Vec<CliSessionSummary> {
+    collect_project_jsonl_sessions(projects_root, target, "qoder", "Qoder")
 }
 
 fn collect_project_jsonl_sessions(
@@ -472,6 +537,7 @@ fn parse_opencode_session(value: &Value, target: &str) -> Option<CliSessionSumma
         .get("parentID")
         .and_then(Value::as_str)
         .or_else(|| item.get("parent_id").and_then(Value::as_str))
+        .or_else(|| item.get("parentId").and_then(Value::as_str))
         .unwrap_or("");
     if !parent.is_empty() {
         return None;
@@ -497,8 +563,12 @@ fn parse_opencode_session(value: &Value, target: &str) -> Option<CliSessionSumma
         .map(|title| title.chars().take(200).collect())
         .unwrap_or_else(|| fallback_session_title("OpenCode", external_id));
     let updated_at_ms = item
-        .get("time")
-        .and_then(|time| time.get("updated"))
+        .get("updated")
+        .or_else(|| item.get("updated_at"))
+        .or_else(|| item.get("updatedAt"))
+        .or_else(|| item.get("time").and_then(|time| time.get("updated")))
+        .or_else(|| item.get("created"))
+        .or_else(|| item.get("time").and_then(|time| time.get("created")))
         .and_then(parse_timestamp_ms)
         .unwrap_or(0);
     Some(CliSessionSummary {
@@ -642,7 +712,11 @@ fn dedupe_and_sort_sessions(sessions: &mut Vec<CliSessionSummary>) {
     sessions.retain(|session| seen.insert((session.provider.clone(), session.external_id.clone())));
 }
 
-fn run_cli_output(executable: &Path, args: &[String]) -> std::io::Result<Output> {
+fn run_cli_output(
+    executable: &Path,
+    args: &[String],
+    current_dir: Option<&Path>,
+) -> std::io::Result<Output> {
     #[cfg(windows)]
     {
         let extension = executable
@@ -670,12 +744,18 @@ fn run_cli_output(executable: &Path, args: &[String]) -> std::io::Result<Output>
                 "-Command",
                 &script,
             ]);
+            if let Some(directory) = current_dir {
+                command.current_dir(directory);
+            }
             command.creation_flags(CREATE_NO_WINDOW);
             return command.output();
         }
     }
     let mut command = Command::new(executable);
     command.args(args);
+    if let Some(directory) = current_dir {
+        command.current_dir(directory);
+    }
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
     command.output()
@@ -937,6 +1017,76 @@ mod tests {
     }
 
     #[test]
+    fn parses_qoder_project_sessions_and_filters_other_workspaces() {
+        let root = temp_root("qoder");
+        let workspace = root.join("workspace");
+        let project_dir = root.join("projects").join("F--workspace");
+        let session_id = "177823e3-be5e-4a4e-b0ad-ceef6f3dabc2";
+        fs::create_dir_all(&workspace).unwrap();
+        fs::create_dir_all(project_dir.join(session_id)).unwrap();
+        fs::write(
+            project_dir.join(session_id).join("state.json"),
+            json!({ "sessionId": session_id }).to_string(),
+        )
+        .unwrap();
+        fs::write(
+            project_dir.join(format!("{session_id}.jsonl")),
+            [
+                json!({
+                    "type": "workspace-directories",
+                    "sessionId": session_id,
+                    "directories": [workspace.to_string_lossy()],
+                })
+                .to_string(),
+                json!({
+                    "type": "user",
+                    "cwd": workspace.to_string_lossy(),
+                    "sessionId": session_id,
+                })
+                .to_string(),
+                json!({
+                    "type": "ai-title",
+                    "sessionId": session_id,
+                    "aiTitle": "读取 opencode 历史会话",
+                })
+                .to_string(),
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        fs::write(
+            project_dir.join("other-workspace.jsonl"),
+            [
+                json!({
+                    "type": "user",
+                    "cwd": root.join("other-workspace").to_string_lossy(),
+                    "sessionId": "other-workspace-session",
+                })
+                .to_string(),
+                json!({
+                    "type": "ai-title",
+                    "sessionId": "other-workspace-session",
+                    "aiTitle": "其他工作区",
+                })
+                .to_string(),
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        let target = normalize_path_for_match(&workspace);
+
+        let sessions = collect_qoder_sessions(&root.join("projects"), &target);
+
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].provider, "qoder");
+        assert_eq!(sessions[0].external_id, session_id);
+        assert_eq!(sessions[0].title, "读取 opencode 历史会话");
+        assert_eq!(sessions[0].cwd, workspace.to_string_lossy());
+        assert!(sessions[0].updated_at_ms > 0);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn parses_codex_rollouts_with_session_index_titles_and_filters_subagents() {
         let root = temp_root("codex");
         let workspace = root.join("workspace");
@@ -1023,9 +1173,66 @@ mod tests {
     }
 
     #[test]
+    fn parses_opencode_v2_json_with_top_level_timestamps_and_filters_children() {
+        let target = normalize_path_for_match(Path::new("."));
+        let payload = json!([{
+            "id": "ses_v2_abc123",
+            "title": "新版会话列表",
+            "updated": 1_700_000_003_000_i64,
+            "created": 1_700_000_000_000_i64,
+            "projectId": "project-1",
+            "directory": "."
+        }, {
+            "id": "ses_v2_child",
+            "title": "子会话",
+            "parentId": "ses_v2_abc123",
+            "updated": 1_700_000_004_000_i64,
+            "directory": "."
+        }]);
+
+        let sessions = parse_opencode_sessions(payload.to_string().as_bytes(), &target);
+
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].external_id, "ses_v2_abc123");
+        assert_eq!(sessions[0].title, "新版会话列表");
+        assert_eq!(sessions[0].updated_at_ms, 1_700_000_003_000);
+    }
+
+    #[test]
+    fn validates_provider_filters_for_targeted_scans() {
+        assert_eq!(
+            validate_provider_filter(vec![
+                "qoder".to_string(),
+                "qoder".to_string(),
+                "opencode".to_string(),
+            ])
+            .unwrap(),
+            vec!["qoder".to_string(), "opencode".to_string()]
+        );
+        assert_eq!(
+            validate_provider_filter(vec!["unknown".to_string()])
+                .unwrap_err()
+                .code,
+            "INVALID_PARAMS"
+        );
+        assert_eq!(
+            validate_provider_filter(vec!["qoder".to_string(); 6])
+                .unwrap_err()
+                .code,
+            "INVALID_PARAMS"
+        );
+    }
+
+    #[test]
     fn validates_delete_policy_and_command_arguments() {
         assert_eq!(
             delete_command_args("claude", "claude-session-1")
+                .unwrap_err()
+                .code,
+            "UNSUPPORTED"
+        );
+        assert_eq!(
+            delete_command_args("qoder", "qoder-session-1")
                 .unwrap_err()
                 .code,
             "UNSUPPORTED"
@@ -1042,6 +1249,7 @@ mod tests {
                 .code,
             "INVALID_PARAMS"
         );
+        assert!(validate_session_identity("qoder", "qoder-session-1").is_ok());
     }
 
     #[test]
@@ -1071,10 +1279,27 @@ mod tests {
         let script = root.join("probe.cmd");
         fs::write(&script, "@echo off\r\necho %~1\r\nexit /b 7\r\n").unwrap();
 
-        let output = run_cli_output(&script, &["session".to_string()]).unwrap();
+        let output = run_cli_output(&script, &["session".to_string()], None).unwrap();
 
         assert_eq!(output.status.code(), Some(7));
         assert!(String::from_utf8_lossy(&output.stdout).contains("session"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn runs_windows_script_cli_in_requested_directory() {
+        let root = temp_root("cmd-cwd");
+        let project = root.join("project");
+        fs::create_dir_all(&project).unwrap();
+        let script = root.join("pwd.cmd");
+        fs::write(&script, "@echo off\r\necho %CD%\r\n").unwrap();
+
+        let output = run_cli_output(&script, &[], Some(&project)).unwrap();
+
+        assert!(output.status.success());
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.trim().to_ascii_lowercase().ends_with("project"));
         let _ = fs::remove_dir_all(root);
     }
 }

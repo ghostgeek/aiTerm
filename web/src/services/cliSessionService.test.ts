@@ -26,6 +26,13 @@ describe('CLI session service', () => {
         updatedAtMs: 1_000,
       },
       {
+        provider: 'qoder',
+        externalId: '177823e3-be5e-4a4e-b0ad-ceef6f3dabc2',
+        title: '读取 opencode 历史会话',
+        cwd: 'C:\\repo',
+        updatedAtMs: 1_500,
+      },
+      {
         provider: 'codebuddy',
         externalId: '01a2c176-ef15-794c-8352-fc8667c9d725',
         title: 'Greeting in Chinese',
@@ -62,6 +69,13 @@ describe('CLI session service', () => {
         updatedAtMs: 1_000,
       },
       {
+        provider: 'qoder',
+        externalId: '177823e3-be5e-4a4e-b0ad-ceef6f3dabc2',
+        title: '读取 opencode 历史会话',
+        cwd: 'C:\\repo',
+        updatedAtMs: 1_500,
+      },
+      {
         provider: 'codebuddy',
         externalId: '01a2c176-ef15-794c-8352-fc8667c9d725',
         title: 'Greeting in Chinese',
@@ -69,6 +83,17 @@ describe('CLI session service', () => {
         updatedAtMs: 2_000,
       },
     ]);
+  });
+
+  it('passes an optional provider filter for targeted restore discovery', async () => {
+    invokeMock.mockResolvedValue([]);
+
+    await listCliSessions('C:\\repo', ['qoder']);
+
+    expect(invokeMock).toHaveBeenCalledWith('list_cli_sessions', {
+      workspaceDirectory: 'C:\\repo',
+      providers: ['qoder'],
+    });
   });
 
   it('deletes only validated provider and session ids', async () => {

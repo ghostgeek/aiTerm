@@ -18,6 +18,7 @@ import {
   isSafeCliConversationId,
   profileDisplayName,
   profileGlyph,
+  type CliConversationProvider,
 } from '../cliTools';
 import {
   CLI_CONVERSATION_DRAG_TYPE,
@@ -49,6 +50,12 @@ interface WorkspaceProps {
   onRenameTab: (tabId: string, title: string) => void;
   onShellTitle: (tabId: string, title: string) => void;
   onSessionChange: (tabId: string, sessionId: string | null) => void;
+  onConversationChange: (tabId: string, conversationId: string) => boolean;
+  isConversationBound: (
+    tabId: string,
+    provider: CliConversationProvider,
+    externalId: string,
+  ) => boolean;
   isTabOpen: (tabId: string) => boolean;
   onDockTab: (tabId: string, targetPaneId: string, zone: DockZone) => void;
   onDropConversation: (
@@ -120,6 +127,8 @@ export function Workspace({
   onRenameTab,
   onShellTitle,
   onSessionChange,
+  onConversationChange,
+  isConversationBound,
   isTabOpen,
   onDockTab,
   onDropConversation,
@@ -680,6 +689,8 @@ export function Workspace({
                 onStateChange={updateTabRuntime}
                 onShellTitle={onShellTitle}
                 onSessionChange={onSessionChange}
+                onConversationChange={onConversationChange}
+                isConversationBound={isConversationBound}
                 isTabOpen={isTabOpen}
                 onOpenSettings={onOpenSettings}
               />

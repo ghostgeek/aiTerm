@@ -327,6 +327,53 @@ describe('layout validation, migration, and geometry', () => {
     expect(clonedTabs[0]?.sessionId).toBeNull();
   });
 
+  it('persists tab creation time and rejects invalid values', () => {
+    expect(createTerminalTab({ id: 'tab-new' }).createdAt).toBeGreaterThan(0);
+    expect(createTerminalTab({
+      id: 'tab-fixed',
+      profile: 'qoder',
+      createdAt: 1_700_000_000_000,
+    }).createdAt).toBe(1_700_000_000_000);
+    const document = parseLayoutDocument({
+      version: 2,
+      activePaneId: 'pane-a',
+      root: {
+        type: 'leaf',
+        id: 'pane-a',
+        activeTabId: 'tab-a',
+        tabs: [
+          {
+            id: 'tab-a',
+            title: 'Qoder',
+            sessionId: null,
+            cliConversationId: null,
+            createdAt: 1_700_000_000_000,
+            cwd: '/tmp',
+            shell: null,
+            profile: 'qoder',
+          },
+          {
+            id: 'tab-b',
+            title: 'OpenCode',
+            sessionId: null,
+            cliConversationId: null,
+            createdAt: 'invalid',
+            cwd: '/tmp',
+            shell: null,
+            profile: 'opencode',
+          },
+        ],
+      },
+    });
+
+    expect(document).not.toBeNull();
+    const tabs = listTabs(document!.root).map(({ tab }) => tab);
+    expect(tabs[0]?.createdAt).toBe(1_700_000_000_000);
+    expect(tabs[1]?.createdAt).toBeNull();
+    expect(listTabs(cloneLayoutDocument(document!).root)[0]?.tab.createdAt)
+      .toBe(1_700_000_000_000);
+  });
+
   it('rejects duplicate ids, empty panes, and invalid sizes', () => {
     expect(parseLayoutDocument({
       version: 2,

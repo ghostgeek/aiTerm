@@ -16,6 +16,7 @@
 修订：1.11（2026-12-28）同步设计 2.8：修复快照回放重放历史终端查询导致 xterm 自动应答写回 PTY、被 Codex 等 TUI 当作用户输入的问题；attach 首帧与断流恢复在 xterm 解析快照期间关闭输入转发，写回调完成后再恢复，并补齐回归测试。  
 修订：1.12（2026-12-28）同步设计 2.9：新增 CLI 系统通知（OSC 7501/OSC 9/OSC 777/BEL、设置项 `systemNotifications`、实时输出过滤、去重与权限处理）；新增 Windows NSIS 安装/卸载前进程清理钩子，解决重装时 `node.exe`/node-pty/ConPTY 文件被占用的问题；32 位 NSIS 通过 `Sysnative` 调用 64 位 PowerShell；补齐自动化测试并重新构建安装包。  
 修订：1.13（2026-12-29）：本机 CLI 历史增加 CodeBuddy CLI，只读扫描 `CODEBUDDY_HOME`/`~/.codebuddy/projects` JSONL 元数据并按工作区目录匹配，点击后使用 `codebuddy --resume` 恢复；不开放永久删除。
+修订：1.14（2026-12-30）：Qoder/OpenCode 直接打开的终端自动发现并绑定原生 CLI 会话 ID 到 `TerminalTab.cliConversationId`（`createdAt` 记录 Tab 创建时间）；退出后重新进入即使持久 host 已不存在（重装、系统重启、host 崩溃），也会按原生 `qodercn --resume` / `opencode --session` 恢复退出前未关闭的会话。`list_cli_sessions` 新增可选 `providers` 过滤参数以降低定向发现开销。
 
 > 当前实施状态（2026-12-28）：P0（Windows x64 19045）与 P1 的核心能力已通过自动化验证；P2 已完成工作区、全局会话区、Tab、拖拽分屏、空快照零终端启动、本机 CLI 发现（含 Qoder `qodercn`）、左侧 CLI 历史会话管理、系统托盘关闭隐藏/显示/真正退出、单实例唤醒、持久 host 重连、退出后真实会话恢复、Tab 内重启/关闭按钮、快照回放输入闸门、CLI 系统通知和本地 NSIS 产物构建。1.12 的 OSC 7501/9/777/BEL 通知解析、`TerminalRegistry` 实时输出转发、通知去重与权限处理、NSIS 安装/卸载前进程清理钩子及对应自动化测试已落地：terminal-host 31 项、前端 79 项、Rust 24 项通过；`cargo check`、前端生产构建和 NSIS 安装包构建通过；32 位 NSIS 钩子真实进程烟雾通过（安装目录内 64 位 Node 被关闭，目录外 Node 不受影响）。托盘图标/菜单、关闭隐藏、退出后真实会话恢复、单实例唤醒、安装包原生鼠标/目录选择/IME、无边框拖拽、Windows 系统通知与完整安装包运行中重装/卸载、macOS Apple Silicon 仍需人工烟雾验收；P3/P4 尚未开始。
 
@@ -208,7 +209,8 @@ Windows ARM64、macOS x64/Rosetta 和 Linux 作为扩展平台，在首要平台
 - 新增 `conversations.json` v1，只保存 `provider/externalId/alias/pinned/hidden/lastOpenedAt`；纳入 300 ms 防抖保存、`.bak` 恢复和隐藏/退出前强制刷写；不保存消息正文、环境变量或认证信息。
 - Rust 新增 `list_cli_sessions(workspace_directory)`：Claude 扫描 `CLAUDE_CONFIG_DIR`/`~/.claude/projects` 顶层 JSONL 元数据；CodeBuddy 扫描 `CODEBUDDY_HOME`/`~/.codebuddy/projects` JSONL 元数据；Codex 关联 `session_index.jsonl` 与 rollout `session_meta` 并过滤非 `user` 子会话；OpenCode 仅在发现可执行文件时运行固定 `session list --max-count 200 --format json`，失败不影响其他 Provider。
 - 路径按 canonicalize 后规范化精确匹配；Windows 大小写不敏感。读取设头/尾和文件数上限，跳过损坏行；所有外部 ID 使用安全字符校验。
-- 新增 `TerminalTab.cliConversationId`，与运行期 PTY `sessionId` 严格分离；布局解析/克隆/快照恢复保留安全 ID，非法值清空。恢复后发送固定安全命令：Claude `--resume`、CodeBuddy `--resume`、Codex `resume`、OpenCode `--session`；重启 Tab 仍恢复同一 CLI 对话。
+- 新增 `TerminalTab.cliConversationId` 与 `createdAt`，与运行期 PTY `sessionId` 严格分离；布局解析/克隆/快照恢复保留安全 ID 与创建时间，非法值清空。恢复后发送固定安全命令：Claude `--resume`、CodeBuddy `--resume`、Codex `resume`、Qoder `--resume`、OpenCode `--session`；重启 Tab 仍恢复同一 CLI 对话。
+- 直接打开的 Qoder/OpenCode 终端在新建 PTY 后按 `createdAt`/启动时间发现并绑定原生会话 ID（按 Provider 定向扫描 `list_cli_sessions`）；已打开会话被占用时跳过，绑定后写入 `savedLayout`。退出后重新进入时若 host 会话未命中，先用 `createdAt` 匹配未绑定会话执行原生 resume，未找到才启动新 CLI 并继续轮询绑定。
 - 左侧新增“历史会话”区域：按活动工作区刷新，支持搜索、显示已隐藏、手动刷新、别名、置顶、隐藏、打开并继续对话；工作区切换/目录修改/窗口聚焦/CLI 退出后刷新，并用请求序号防止旧响应覆盖。
 - 点击会话时先匹配 `profile + cliConversationId`：已有 Tab 则激活所在面板，未打开则在当前工作区目录新建 PTY 并恢复。不得把会话标题、别名或正文拼入 shell 命令。
 - 默认清理操作为隐藏；永久删除仅在 Codex/OpenCode 提供官方命令时开放（`codex delete --force <uuid>`、`opencode session delete <id>`），需二次确认且目标已打开时拒绝执行；Claude Code 与 CodeBuddy 在 UI 与后端均不开放删除。

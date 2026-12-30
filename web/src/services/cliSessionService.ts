@@ -8,10 +8,13 @@ import type { CliSessionSummary } from '../conversations';
 
 export async function listCliSessions(
   workspaceDirectory: string,
+  providers?: readonly CliConversationProvider[],
 ): Promise<CliSessionSummary[]> {
-  const raw = await invoke<unknown[]>('list_cli_sessions', {
-    workspaceDirectory,
-  });
+  const params: Record<string, unknown> = { workspaceDirectory };
+  if (providers && providers.length > 0) {
+    params.providers = providers;
+  }
+  const raw = await invoke<unknown[]>('list_cli_sessions', params);
   if (!Array.isArray(raw)) {
     return [];
   }

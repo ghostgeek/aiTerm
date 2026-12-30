@@ -8,8 +8,10 @@ import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import {
   CLI_TOOL_DEFINITIONS,
   isCliConversationProvider,
+  isSafeCliConversationId,
   profileDisplayName,
   visibleCliTools,
+  type CliConversationProvider,
   type CliToolStatus,
 } from './cliTools';
 import {
@@ -845,6 +847,55 @@ export function App() {
     }
   };
 
+  const isConversationBound = (
+    tabId: string,
+    provider: CliConversationProvider,
+    externalId: string,
+  ): boolean => listTabs(layoutRef.current.root).some(({ tab }) => (
+    tab.id !== tabId
+    && tab.profile === provider
+    && tab.cliConversationId === externalId
+  ));
+
+  const bindTabConversation = (
+    tabId: string,
+    conversationId: string,
+  ): boolean => {
+    if (!isSafeCliConversationId(conversationId)) {
+      return false;
+    }
+    const currentLayout = layoutRef.current;
+    const located = findTab(currentLayout.root, tabId);
+    if (
+      !located
+      || located.tab.cliConversationId !== null
+      || !isCliConversationProvider(located.tab.profile)
+      || isConversationBound(tabId, located.tab.profile, conversationId)
+    ) {
+      return false;
+    }
+    const nextRoot = updateTab(currentLayout.root, tabId, (tab) => ({
+      ...tab,
+      cliConversationId: conversationId,
+    }));
+    if (nextRoot === currentLayout.root) {
+      return false;
+    }
+    applyLayout({ ...currentLayout, root: nextRoot });
+    const saved = savedLayoutRef.current;
+    if (saved) {
+      const savedRoot = updateTab(saved.root, tabId, (tab) => (
+        tab.cliConversationId === null
+          ? { ...tab, cliConversationId: conversationId }
+          : tab
+      ));
+      if (savedRoot !== saved.root) {
+        applySavedLayout({ ...saved, root: savedRoot });
+      }
+    }
+    return true;
+  };
+
   const patchConversation = (
     session: ManagedCliSession,
     patch: ConversationPreferencePatch,
@@ -1356,6 +1407,8 @@ export function App() {
                 onRenameTab={renameTab}
                 onShellTitle={applyShellTitle}
                 onSessionChange={updateTabSession}
+                onConversationChange={bindTabConversation}
+                isConversationBound={isConversationBound}
                 isTabOpen={isTabOpen}
                 onDockTab={dockGlobalTab}
                 onDropConversation={dropConversationIntoPane}

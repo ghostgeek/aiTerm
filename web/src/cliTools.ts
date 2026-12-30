@@ -16,7 +16,7 @@ export interface CliToolStatus extends CliToolDefinition {
   path: string | null;
 }
 
-export const CLI_CONVERSATION_PROVIDERS = ['claude', 'codex', 'codebuddy', 'opencode'] as const;
+export const CLI_CONVERSATION_PROVIDERS = ['claude', 'codex', 'qoder', 'codebuddy', 'opencode'] as const;
 export type CliConversationProvider = (typeof CLI_CONVERSATION_PROVIDERS)[number];
 
 export const CLI_TOOL_DEFINITIONS: readonly CliToolDefinition[] = [
@@ -143,6 +143,8 @@ export function resumeCommandForProfile(
       return `claude --resume ${conversationId}\r`;
     case 'codex':
       return `codex resume ${conversationId}\r`;
+    case 'qoder':
+      return `qodercn --resume ${conversationId}\r`;
     case 'codebuddy':
       return `codebuddy --resume ${conversationId}\r`;
     case 'opencode':

@@ -45,6 +45,7 @@ describe('CLI terminal profiles', () => {
 
   it('builds resume commands only from safe provider ids', () => {
     expect(isCliConversationProvider('claude')).toBe(true);
+    expect(isCliConversationProvider('qoder')).toBe(true);
     expect(isCliConversationProvider('codebuddy')).toBe(true);
     expect(isCliConversationProvider('gemini')).toBe(false);
     expect(isSafeCliConversationId('01a2abfa-f51a-7b40-ba83-8fcb7f3da486')).toBe(true);
@@ -52,6 +53,8 @@ describe('CLI terminal profiles', () => {
     expect(isSafeCliConversationId('../session')).toBe(false);
     expect(resumeCommandForProfile('claude', 'session-1')).toBe('claude --resume session-1\r');
     expect(resumeCommandForProfile('codex', 'session-1')).toBe('codex resume session-1\r');
+    expect(resumeCommandForProfile('qoder', '177823e3-be5e-4a4e-b0ad-ceef6f3dabc2'))
+      .toBe('qodercn --resume 177823e3-be5e-4a4e-b0ad-ceef6f3dabc2\r');
     expect(resumeCommandForProfile('codebuddy', 'session-1')).toBe('codebuddy --resume session-1\r');
     expect(resumeCommandForProfile('opencode', 'ses_abc123')).toBe('opencode --session ses_abc123\r');
     expect(resumeCommandForProfile('claude', 'session 1')).toBeNull();
@@ -59,6 +62,7 @@ describe('CLI terminal profiles', () => {
     expect(providerSupportsNativeDelete('codex')).toBe(true);
     expect(providerSupportsNativeDelete('opencode')).toBe(true);
     expect(providerSupportsNativeDelete('claude')).toBe(false);
+    expect(providerSupportsNativeDelete('qoder')).toBe(false);
     expect(providerSupportsNativeDelete('codebuddy')).toBe(false);
   });
 

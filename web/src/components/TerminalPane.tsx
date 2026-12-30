@@ -6,8 +6,9 @@ import {
   launchCommandForProfile,
   profileDisplayName,
   resumeCommandForProfile,
+  type CliConversationProvider,
 } from '../cliTools';
-import type { TerminalTab } from '../layout/types';
+import type { TerminalProfile, TerminalTab } from '../layout/types';
 import {
   TERMINAL_DEFAULTS,
   TERMINAL_THEMES,
@@ -18,6 +19,14 @@ import {
   type CliAttentionEvent,
 } from '../services/cliAttention';
 import { cliNotificationService } from '../services/cliNotificationService';
+import { listCliSessions } from '../services/cliSessionService';
+import {
+  pickRestorableConversation,
+  SESSION_DISCOVERY_RETRY_DELAYS_MS,
+  shouldAttemptRestoreDiscovery,
+  supportsSessionAutoRestore,
+  type ConversationPickPreference,
+} from '../services/cliSessionRestore';
 import { diagnosticsService } from '../services/diagnostics';
 import { terminalRegistry } from '../services/terminalRegistry';
 import { terminalService, toApiError } from '../services/terminalService';
@@ -39,6 +48,12 @@ interface TerminalPaneProps {
   onStateChange: (tabId: string, state: PaneState, meta: string) => void;
   onShellTitle: (tabId: string, title: string) => void;
   onSessionChange: (tabId: string, sessionId: string | null) => void;
+  onConversationChange: (tabId: string, conversationId: string) => boolean;
+  isConversationBound: (
+    tabId: string,
+    provider: CliConversationProvider,
+    externalId: string,
+  ) => boolean;
   isTabOpen: (tabId: string) => boolean;
   onOpenSettings: () => void;
 }
@@ -52,6 +67,12 @@ interface PaneCallbacks {
   onStateChange: (tabId: string, state: PaneState, meta: string) => void;
   onShellTitle: (tabId: string, title: string) => void;
   onSessionChange: (tabId: string, sessionId: string | null) => void;
+  onConversationChange: (tabId: string, conversationId: string) => boolean;
+  isConversationBound: (
+    tabId: string,
+    provider: CliConversationProvider,
+    externalId: string,
+  ) => boolean;
 }
 
 function isSessionGoneError(error: unknown): boolean {
@@ -69,6 +90,8 @@ export function TerminalPane({
   onStateChange,
   onShellTitle,
   onSessionChange,
+  onConversationChange,
+  isConversationBound,
   isTabOpen,
   onOpenSettings,
 }: TerminalPaneProps) {
@@ -89,6 +112,8 @@ export function TerminalPane({
     onStateChange,
     onShellTitle,
     onSessionChange,
+    onConversationChange,
+    isConversationBound,
   });
   const startSessionRef = useRef<(restart: boolean) => void>(() => {});
   const syncSizeRef = useRef<(force: boolean) => void>(() => {});
@@ -104,6 +129,8 @@ export function TerminalPane({
     onStateChange,
     onShellTitle,
     onSessionChange,
+    onConversationChange,
+    isConversationBound,
   };
 
   const updatePaneState = (nextState: PaneState, nextMeta = metaRef.current): void => {
@@ -286,12 +313,99 @@ export function TerminalPane({
       return previousSession;
     };
 
-    const launchProfileCommand = (sessionId: string): void => {
+    let discoveryTimer: ReturnType<typeof setTimeout> | null = null;
+    let discoveryRun = 0;
+
+    const cancelConversationDiscovery = (): void => {
+      discoveryRun += 1;
+      if (discoveryTimer !== null) {
+        clearTimeout(discoveryTimer);
+        discoveryTimer = null;
+      }
+    };
+
+    const findConversation = async (
+      sessionGeneration: number,
+      run: number,
+      profile: CliConversationProvider,
+      cwd: string,
+      notBeforeMs: number | null,
+      prefer: ConversationPickPreference,
+    ): Promise<string | null> => {
+      try {
+        const sessions = await listCliSessions(cwd, [profile]);
+        if (disposed || generation !== sessionGeneration || discoveryRun !== run) {
+          return null;
+        }
+        return pickRestorableConversation(
+          sessions,
+          profile,
+          notBeforeMs,
+          (externalId) => callbacksRef.current.isConversationBound(
+            tab.id,
+            profile,
+            externalId,
+          ),
+          prefer,
+        );
+      } catch {
+        return null;
+      }
+    };
+
+    const startConversationDiscovery = (
+      sessionGeneration: number,
+      profile: CliConversationProvider,
+      cwd: string,
+      notBeforeMs: number | null,
+      prefer: ConversationPickPreference,
+    ): void => {
+      cancelConversationDiscovery();
+      const run = discoveryRun;
+      const attempt = (index: number): void => {
+        if (disposed || generation !== sessionGeneration || discoveryRun !== run) {
+          return;
+        }
+        const delay = SESSION_DISCOVERY_RETRY_DELAYS_MS[index];
+        if (delay === undefined) {
+          return;
+        }
+        discoveryTimer = setTimeout(() => {
+          discoveryTimer = null;
+          void findConversation(
+            sessionGeneration,
+            run,
+            profile,
+            cwd,
+            notBeforeMs,
+            prefer,
+          ).then((externalId) => {
+            if (disposed || generation !== sessionGeneration || discoveryRun !== run) {
+              return;
+            }
+            if (
+              externalId
+              && callbacksRef.current.onConversationChange(tab.id, externalId)
+            ) {
+              return;
+            }
+            attempt(index + 1);
+          });
+        }, delay);
+      };
+      attempt(0);
+    };
+
+    const launchProfileCommand = (
+      sessionId: string,
+      profile: TerminalProfile,
+      conversationId: string | null,
+    ): void => {
       const profileCommand = (
-        tab.cliConversationId
-          ? resumeCommandForProfile(tab.profile, tab.cliConversationId)
+        conversationId
+          ? resumeCommandForProfile(profile, conversationId)
           : null
-      ) ?? launchCommandForProfile(tab.profile);
+      ) ?? launchCommandForProfile(profile);
       if (!profileCommand) {
         return;
       }
@@ -300,7 +414,7 @@ export function TerminalPane({
         diagnosticsService.record(
           'warn',
           'PROFILE_COMMAND_FAILED',
-          `failed to start ${tab.profile}: ${apiError.message}`,
+          `failed to start ${profile}: ${apiError.message}`,
           sessionId,
         );
       });
@@ -315,6 +429,7 @@ export function TerminalPane({
         return;
       }
       const currentGeneration = ++generation;
+      cancelConversationDiscovery();
       const previousSession = detachCurrentSession();
       inputEnabled = false;
       setNotice(null);
@@ -415,7 +530,7 @@ export function TerminalPane({
         if (disposed) {
           if (isTabOpen(tab.id)) {
             if (!created.reused) {
-              launchProfileCommand(created.sessionId);
+              launchProfileCommand(created.sessionId, tab.profile, tab.cliConversationId);
             }
             return;
           }
@@ -426,8 +541,56 @@ export function TerminalPane({
         sessionIdRef.current = created.sessionId;
         lastCols = created.cols;
         lastRows = created.rows;
+        const currentTab = tabRef.current;
+        const profile = currentTab.profile;
+        let conversationId = currentTab.cliConversationId;
+        if (
+          !created.reused
+          && !conversationId
+          && supportsSessionAutoRestore(profile)
+          && shouldAttemptRestoreDiscovery(currentTab.createdAt, Date.now())
+        ) {
+          const run = discoveryRun;
+          const discovered = await findConversation(
+            currentGeneration,
+            run,
+            profile,
+            created.cwd,
+            currentTab.createdAt,
+            'latest',
+          );
+          if (discovered && callbacksRef.current.onConversationChange(tab.id, discovered)) {
+            conversationId = discovered;
+          }
+          if (disposed || generation !== currentGeneration || !terminal) {
+            if (disposed && isTabOpen(tab.id)) {
+              launchProfileCommand(created.sessionId, profile, conversationId);
+              return;
+            }
+            releaseCreatedSession(created);
+            return;
+          }
+        }
         if (!created.reused) {
-          launchProfileCommand(created.sessionId);
+          const launchedAt = Date.now();
+          launchProfileCommand(created.sessionId, profile, conversationId);
+          if (!conversationId && supportsSessionAutoRestore(profile)) {
+            startConversationDiscovery(
+              currentGeneration,
+              profile,
+              created.cwd,
+              launchedAt,
+              'earliest',
+            );
+          }
+        } else if (!conversationId && supportsSessionAutoRestore(profile)) {
+          startConversationDiscovery(
+            currentGeneration,
+            profile,
+            created.cwd,
+            currentTab.createdAt,
+            'latest',
+          );
         }
 
         await terminalRegistry.register(created);
@@ -467,6 +630,7 @@ export function TerminalPane({
               if (disposed || generation !== currentGeneration) {
                 return;
               }
+              cancelConversationDiscovery();
               attentionMonitor.reset();
               sessionIdRef.current = null;
               callbacksRef.current.onSessionChange(tab.id, null);
@@ -661,6 +825,7 @@ export function TerminalPane({
     return () => {
       disposed = true;
       generation += 1;
+      cancelConversationDiscovery();
       startSessionRef.current = () => {};
       syncSizeRef.current = () => {};
       if (resizeTimer !== null) {

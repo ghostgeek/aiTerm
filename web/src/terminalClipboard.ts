@@ -36,7 +36,7 @@ export function terminalClipboardAction(
   if (key === 'c' && (event.shiftKey || hasSelection)) {
     return 'copy';
   }
-  return key === 'v' && event.shiftKey ? 'paste' : null;
+  return key === 'v' ? 'paste' : null;
 }
 
 export interface SelectionAutoCopy {

@@ -211,6 +211,7 @@ export function createTerminalTab(input: {
   title?: string;
   workspaceId?: string | null;
   cliConversationId?: string | null;
+  createdAt?: number;
 }): TerminalTab {
   const profile = input.profile ?? 'shell';
   return {
@@ -220,6 +221,11 @@ export function createTerminalTab(input: {
     cliConversationId: isSafeCliConversationId(input.cliConversationId)
       ? input.cliConversationId
       : null,
+    createdAt: typeof input.createdAt === 'number'
+      && Number.isFinite(input.createdAt)
+      && input.createdAt > 0
+      ? Math.trunc(input.createdAt)
+      : Date.now(),
     cwd: input.cwd ?? null,
     shell: null,
     profile,
@@ -708,6 +714,7 @@ function parseLegacyNode(
       title,
       sessionId: null,
       cliConversationId: null,
+      createdAt: null,
       cwd: parseCwd(candidate.cwd),
       shell: parseShell(candidate.shell),
       profile: 'shell',
@@ -777,6 +784,7 @@ function parseTab(
     cliConversationId: isSafeCliConversationId(candidate.cliConversationId)
       ? candidate.cliConversationId
       : null,
+    createdAt: parseCreatedAt(candidate.createdAt),
     cwd: parseCwd(candidate.cwd),
     shell: parseShell(candidate.shell),
     profile,
@@ -806,6 +814,12 @@ function defaultTabTitle(profile: TerminalProfile, index: number): string {
 function parseId(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 && value.length <= 128
     ? value
+    : null;
+}
+
+function parseCreatedAt(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.trunc(value)
     : null;
 }
 

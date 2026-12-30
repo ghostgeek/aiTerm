@@ -43,7 +43,7 @@ describe('terminal clipboard shortcuts', () => {
     )).toBeNull();
   });
 
-  it('preserves Ctrl+C interrupt and Ctrl+Shift clipboard shortcuts elsewhere', () => {
+  it('preserves Ctrl+C interrupt and pastes with Ctrl+V or Ctrl+Shift+V elsewhere', () => {
     expect(terminalClipboardAction(
       keyEvent({ key: 'c', ctrlKey: true }),
       'Win32',
@@ -60,10 +60,25 @@ describe('terminal clipboard shortcuts', () => {
       true,
     )).toBe('copy');
     expect(terminalClipboardAction(
+      keyEvent({ key: 'v', ctrlKey: true }),
+      'Win32',
+      false,
+    )).toBe('paste');
+    expect(terminalClipboardAction(
+      keyEvent({ key: 'v', ctrlKey: true }),
+      'Linux x86_64',
+      false,
+    )).toBe('paste');
+    expect(terminalClipboardAction(
       keyEvent({ key: 'v', ctrlKey: true, shiftKey: true }),
       'Win32',
       false,
     )).toBe('paste');
+    expect(terminalClipboardAction(
+      keyEvent({ key: 'v', ctrlKey: true, altKey: true }),
+      'Win32',
+      false,
+    )).toBeNull();
   });
 });
 

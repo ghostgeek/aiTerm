@@ -12,6 +12,7 @@ export interface TerminalTab {
   title: string;
   sessionId: string | null;
   cliConversationId: string | null;
+  createdAt: number | null;
   cwd: string | null;
   shell: ShellConfig | null;
   profile: TerminalProfile;
