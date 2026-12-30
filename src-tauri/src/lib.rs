@@ -198,6 +198,7 @@ pub fn run() {
             commands::terminal_list,
             commands::terminal_host_status,
             commands::terminal_retry_host,
+            commands::save_clipboard_image,
             commands::config_load,
             commands::config_save,
             commands::validate_directory,

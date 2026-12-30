@@ -156,6 +156,10 @@ class TerminalService {
     return invoke<HostStatus>('terminal_retry_host');
   }
 
+  async saveClipboardImage(mimeType: string, imageData: string): Promise<string> {
+    return invoke<string>('save_clipboard_image', { mimeType, imageData });
+  }
+
   onHostStatus(listener: (status: HostStatus) => void): () => void {
     this.hostStatusListeners.add(listener);
     if (this.lastHostStatus) {

@@ -1,27 +1,139 @@
 use crate::bridge::{HostStatus, TerminalBridge};
 use crate::config::{ConfigLoadResult, ConfigStore};
 use crate::error::ApiError;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use base64::Engine;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::env;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::State;
 
 const MAX_ID_LENGTH: usize = 128;
 const MAX_INPUT_BYTES: usize = 1024 * 1024;
+const MAX_CLIPBOARD_IMAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_DIMENSION: u16 = 1_000;
 const MAX_CLI_COMMANDS: usize = 32;
 const MAX_CLI_COMMAND_LENGTH: usize = 64;
+static CLIPBOARD_IMAGE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[tauri::command]
 pub fn app_quit(app: tauri::AppHandle) {
     crate::force_exit(&app);
+}
+
+#[tauri::command]
+pub fn save_clipboard_image(mime_type: String, image_data: String) -> Result<String, ApiError> {
+    let mime_type = mime_type.to_ascii_lowercase();
+    let extension = match mime_type.as_str() {
+        "image/png" => "png",
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/bmp" | "image/x-ms-bmp" => "bmp",
+        _ => {
+            return Err(ApiError::new(
+                "UNSUPPORTED_IMAGE_TYPE",
+                "clipboard image format is not supported",
+            ));
+        }
+    };
+    let max_encoded_bytes = MAX_CLIPBOARD_IMAGE_BYTES * 4 / 3 + 8;
+    if image_data.len() > max_encoded_bytes {
+        return Err(ApiError::new(
+            "IMAGE_TOO_LARGE",
+            "clipboard image exceeds the 16 MB limit",
+        ));
+    }
+    let image_bytes = BASE64_STANDARD
+        .decode(image_data.as_bytes())
+        .map_err(|error| {
+            ApiError::new(
+                "INVALID_IMAGE_DATA",
+                format!("invalid clipboard image data: {error}"),
+            )
+        })?;
+    if image_bytes.is_empty() || image_bytes.len() > MAX_CLIPBOARD_IMAGE_BYTES {
+        return Err(ApiError::new(
+            "IMAGE_TOO_LARGE",
+            "clipboard image is empty or exceeds the 16 MB limit",
+        ));
+    }
+    if !matches_clipboard_image_type(extension, &image_bytes) {
+        return Err(ApiError::new(
+            "INVALID_IMAGE_DATA",
+            "clipboard image data does not match its format",
+        ));
+    }
+
+    let directory = env::temp_dir().join("aiterm").join("clipboard");
+    fs::create_dir_all(&directory).map_err(|error| {
+        ApiError::new(
+            "CLIPBOARD_IMAGE_SAVE_FAILED",
+            format!("could not create clipboard image directory: {error}"),
+        )
+    })?;
+    #[cfg(unix)]
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).map_err(|error| {
+        ApiError::new(
+            "CLIPBOARD_IMAGE_SAVE_FAILED",
+            format!("could not secure clipboard image directory: {error}"),
+        )
+    })?;
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    for _ in 0..8 {
+        let sequence = CLIPBOARD_IMAGE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let path = directory.join(format!(
+            "paste-{}-{timestamp}-{sequence}.{extension}",
+            std::process::id()
+        ));
+        let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(ApiError::new(
+                    "CLIPBOARD_IMAGE_SAVE_FAILED",
+                    format!("could not create clipboard image file: {error}"),
+                ));
+            }
+        };
+        if let Err(error) = file.write_all(&image_bytes) {
+            drop(file);
+            let _ = fs::remove_file(&path);
+            return Err(ApiError::new(
+                "CLIPBOARD_IMAGE_SAVE_FAILED",
+                format!("could not write clipboard image file: {error}"),
+            ));
+        }
+        return Ok(path.to_string_lossy().into_owned());
+    }
+    Err(ApiError::new(
+        "CLIPBOARD_IMAGE_SAVE_FAILED",
+        "could not allocate a unique clipboard image file",
+    ))
+}
+
+fn matches_clipboard_image_type(extension: &str, bytes: &[u8]) -> bool {
+    match extension {
+        "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "jpg" => bytes.starts_with(&[0xff, 0xd8, 0xff]),
+        "gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+        "webp" => bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+        "bmp" => bytes.starts_with(b"BM"),
+        _ => false,
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]

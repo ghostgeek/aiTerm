@@ -148,6 +148,7 @@ export function TerminalPane({
     let lastCols = 0;
     let lastRows = 0;
     let inputEnabled = false;
+    let clipboardPasteListener: ((event: ClipboardEvent) => void) | null = null;
     let detachRegistry: (() => void) | null = null;
     let inputDisposable: { dispose(): void } | null = null;
     let titleDisposable: { dispose(): void } | null = null;
@@ -742,6 +743,60 @@ export function TerminalPane({
       terminal.loadAddon(fit);
       terminal.open(containerRef.current);
       const activeTerminal = terminal;
+      const terminalTextarea = activeTerminal.textarea;
+      if (terminalTextarea) {
+        clipboardPasteListener = (event) => {
+          const imageItem = Array.from(event.clipboardData?.items ?? []).find(
+            (item) => item.kind === 'file' && item.type.toLowerCase().startsWith('image/'),
+          );
+          const imageFile = imageItem?.getAsFile();
+          if (!imageFile) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          event.stopImmediatePropagation();
+          const sessionId = sessionIdRef.current;
+          if (!inputEnabled || !sessionId || stateRef.current !== 'running') {
+            return;
+          }
+          if (imageFile.size > 16 * 1024 * 1024) {
+            diagnosticsService.record(
+              'warn',
+              'IMAGE_TOO_LARGE',
+              'clipboard image exceeds the 16 MB limit',
+              sessionId,
+            );
+            return;
+          }
+          const mimeType = imageFile.type || imageItem?.type || '';
+          void (async () => {
+            try {
+              const bytes = new Uint8Array(await imageFile.arrayBuffer());
+              let binary = '';
+              const chunkSize = 0x8000;
+              for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+                binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+              }
+              const imageData = btoa(binary);
+              const imagePath = await terminalService.saveClipboardImage(mimeType, imageData);
+              if (disposed || sessionIdRef.current !== sessionId || !inputEnabled) {
+                return;
+              }
+              activeTerminal.paste(`"${imagePath}"`);
+            } catch (error) {
+              const apiError = toApiError(error);
+              diagnosticsService.record(
+                'warn',
+                apiError.code,
+                `clipboard image paste failed: ${apiError.message}`,
+                sessionId,
+              );
+            }
+          })();
+        };
+        terminalTextarea.addEventListener('paste', clipboardPasteListener, true);
+      }
       terminalRef.current = terminal;
       fitRef.current = fit;
       const selectionAutoCopy = createSelectionAutoCopy(
@@ -845,6 +900,9 @@ export function TerminalPane({
         document.removeEventListener('pointerup', selectionEndListener);
         document.removeEventListener('mouseup', selectionEndListener);
         document.removeEventListener('keyup', selectionEndListener);
+      }
+      if (clipboardPasteListener && terminal?.textarea) {
+        terminal.textarea.removeEventListener('paste', clipboardPasteListener, true);
       }
       sessionIdRef.current = null;
       detachRegistry?.();
