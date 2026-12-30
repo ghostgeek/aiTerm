@@ -207,7 +207,7 @@ export function WorkspaceConversations({
           <div className="conversation-empty">
             {sessions.length > 0 && !showHidden
               ? '当前筛选下没有会话，可勾选“显示已隐藏”查看'
-              : '当前目录没有发现可恢复的 Claude、Codex 或 OpenCode 会话'}
+              : '当前目录没有发现可恢复的 Claude Code、Codex、CodeBuddy 或 OpenCode 会话'}
           </div>
         ) : (
           visibleSessions.map((session) => {

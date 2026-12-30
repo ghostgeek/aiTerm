@@ -627,7 +627,7 @@ mod tests {
     #[test]
     fn validates_cli_command_names() {
         assert!(is_safe_cli_command("opencode"));
-        assert!(is_safe_cli_command("cursor-agent"));
+        assert!(is_safe_cli_command("pi"));
         assert!(is_safe_cli_command("qwen2.5"));
         assert!(is_safe_cli_command("claude"));
         assert!(is_safe_cli_command("codex"));

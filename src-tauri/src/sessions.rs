@@ -66,6 +66,9 @@ fn list_cli_sessions_sync(workspace_directory: &str) -> Result<Vec<CliSessionSum
     if let Some(root) = claude_config_root() {
         sessions.extend(collect_claude_sessions(&root.join("projects"), &target));
     }
+    if let Some(root) = codebuddy_config_root() {
+        sessions.extend(collect_codebuddy_sessions(&root.join("projects"), &target));
+    }
     if let Some(root) = codex_home() {
         sessions.extend(collect_codex_sessions(&root, &target));
     }
@@ -222,6 +225,10 @@ fn codex_home() -> Option<PathBuf> {
     env_dir("CODEX_HOME").or_else(|| user_home_dir().map(|home| home.join(".codex")))
 }
 
+fn codebuddy_config_root() -> Option<PathBuf> {
+    env_dir("CODEBUDDY_HOME").or_else(|| user_home_dir().map(|home| home.join(".codebuddy")))
+}
+
 fn env_dir(name: &str) -> Option<PathBuf> {
     env::var_os(name)
         .filter(|value| !value.is_empty())
@@ -245,6 +252,19 @@ fn user_home_dir() -> Option<PathBuf> {
 }
 
 fn collect_claude_sessions(projects_root: &Path, target: &str) -> Vec<CliSessionSummary> {
+    collect_project_jsonl_sessions(projects_root, target, "claude", "Claude")
+}
+
+fn collect_codebuddy_sessions(projects_root: &Path, target: &str) -> Vec<CliSessionSummary> {
+    collect_project_jsonl_sessions(projects_root, target, "codebuddy", "CodeBuddy")
+}
+
+fn collect_project_jsonl_sessions(
+    projects_root: &Path,
+    target: &str,
+    provider: &str,
+    provider_name: &str,
+) -> Vec<CliSessionSummary> {
     let Some(project_entries) = read_directory(projects_root) else {
         return Vec::new();
     };
@@ -282,11 +302,16 @@ fn collect_claude_sessions(projects_root: &Path, target: &str) -> Vec<CliSession
     files.truncate(MAX_SCANNED_FILES);
     files
         .into_iter()
-        .filter_map(|path| parse_claude_session_file(&path, target))
+        .filter_map(|path| parse_project_jsonl_session_file(&path, target, provider, provider_name))
         .collect()
 }
 
-fn parse_claude_session_file(path: &Path, target: &str) -> Option<CliSessionSummary> {
+fn parse_project_jsonl_session_file(
+    path: &Path,
+    target: &str,
+    provider: &str,
+    provider_name: &str,
+) -> Option<CliSessionSummary> {
     let metadata = fs::metadata(path).ok()?;
     let lines = read_head_tail_lines(path, JSONL_HEAD_BYTES, JSONL_TAIL_BYTES).ok()?;
     let mut cwd: Option<String> = None;
@@ -329,9 +354,9 @@ fn parse_claude_session_file(path: &Path, target: &str) -> Option<CliSessionSumm
             .map(ToOwned::to_owned)
     })?;
     Some(CliSessionSummary {
-        provider: "claude".to_string(),
+        provider: provider.to_string(),
         external_id: external_id.clone(),
-        title: title.unwrap_or_else(|| fallback_session_title("Claude", &external_id)),
+        title: title.unwrap_or_else(|| fallback_session_title(provider_name, &external_id)),
         cwd,
         updated_at_ms: modified_ms(&metadata),
     })
@@ -856,6 +881,57 @@ mod tests {
         assert_eq!(sessions[0].provider, "claude");
         assert_eq!(sessions[0].external_id, "claude-session-1");
         assert_eq!(sessions[0].title, "修复窗口关闭");
+        assert!(sessions[0].updated_at_ms > 0);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn parses_codebuddy_project_sessions_and_filters_other_workspaces() {
+        let root = temp_root("codebuddy");
+        let workspace = root.join("workspace");
+        let project_dir = root.join("projects").join("f-yhpei-aiTerm");
+        fs::create_dir_all(&workspace).unwrap();
+        fs::create_dir_all(&project_dir).unwrap();
+        fs::write(
+            project_dir.join("01a2c176-ef15-794c-8352-fc8667c9d725.jsonl"),
+            [
+                json!({
+                    "type": "user",
+                    "cwd": workspace.to_string_lossy(),
+                    "sessionId": "01a2c176-ef15-794c-8352-fc8667c9d725",
+                })
+                .to_string(),
+                json!({
+                    "type": "ai-title",
+                    "aiTitle": "Greeting in Chinese",
+                })
+                .to_string(),
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        fs::write(
+            project_dir.join("other-workspace.jsonl"),
+            json!({
+                "type": "user",
+                "cwd": root.join("other-workspace").to_string_lossy(),
+                "sessionId": "other-workspace-session",
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let target = normalize_path_for_match(&workspace);
+
+        let sessions = collect_codebuddy_sessions(&root.join("projects"), &target);
+
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].provider, "codebuddy");
+        assert_eq!(
+            sessions[0].external_id,
+            "01a2c176-ef15-794c-8352-fc8667c9d725"
+        );
+        assert_eq!(sessions[0].title, "Greeting in Chinese");
+        assert_eq!(sessions[0].cwd, workspace.to_string_lossy());
         assert!(sessions[0].updated_at_ms > 0);
         let _ = fs::remove_dir_all(root);
     }

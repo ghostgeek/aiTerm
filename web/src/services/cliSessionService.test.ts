@@ -26,6 +26,13 @@ describe('CLI session service', () => {
         updatedAtMs: 1_000,
       },
       {
+        provider: 'codebuddy',
+        externalId: '01a2c176-ef15-794c-8352-fc8667c9d725',
+        title: 'Greeting in Chinese',
+        cwd: 'C:\\repo',
+        updatedAtMs: 2_000,
+      },
+      {
         provider: 'gemini',
         externalId: 'unsupported',
         title: '不应显示',
@@ -53,6 +60,13 @@ describe('CLI session service', () => {
         title: '修复拖拽',
         cwd: 'C:\\repo',
         updatedAtMs: 1_000,
+      },
+      {
+        provider: 'codebuddy',
+        externalId: '01a2c176-ef15-794c-8352-fc8667c9d725',
+        title: 'Greeting in Chinese',
+        cwd: 'C:\\repo',
+        updatedAtMs: 2_000,
       },
     ]);
   });

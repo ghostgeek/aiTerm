@@ -16,7 +16,7 @@ export interface CliToolStatus extends CliToolDefinition {
   path: string | null;
 }
 
-export const CLI_CONVERSATION_PROVIDERS = ['claude', 'codex', 'opencode'] as const;
+export const CLI_CONVERSATION_PROVIDERS = ['claude', 'codex', 'codebuddy', 'opencode'] as const;
 export type CliConversationProvider = (typeof CLI_CONVERSATION_PROVIDERS)[number];
 
 export const CLI_TOOL_DEFINITIONS: readonly CliToolDefinition[] = [
@@ -77,67 +77,13 @@ export const CLI_TOOL_DEFINITIONS: readonly CliToolDefinition[] = [
     foreground: '#b9c6ff',
   },
   {
-    id: 'gemini',
-    name: 'Gemini CLI',
-    command: 'gemini',
-    glyph: 'G',
-    description: 'Google Gemini CLI',
-    background: '#2b3b52',
-    foreground: '#a8d1ff',
-  },
-  {
-    id: 'aider',
-    name: 'Aider',
-    command: 'aider',
-    glyph: 'A',
-    description: 'Aider',
-    background: '#463425',
-    foreground: '#ffd39a',
-  },
-  {
-    id: 'qwen',
-    name: 'Qwen Code',
-    command: 'qwen',
-    glyph: 'Q',
-    description: 'Qwen Code CLI',
-    background: '#3c2c45',
-    foreground: '#ffb8ec',
-  },
-  {
-    id: 'goose',
-    name: 'Goose',
-    command: 'goose',
-    glyph: 'S',
-    description: 'Block Goose',
-    background: '#2f3e2c',
-    foreground: '#b8ecae',
-  },
-  {
-    id: 'crush',
-    name: 'Crush',
-    command: 'crush',
-    glyph: 'R',
-    description: 'Charm Crush',
-    background: '#3d2f2f',
-    foreground: '#ffb3b3',
-  },
-  {
-    id: 'amp',
-    name: 'Amp',
-    command: 'amp',
-    glyph: 'M',
-    description: 'Sourcegraph Amp',
-    background: '#4b3a24',
-    foreground: '#ffd18a',
-  },
-  {
-    id: 'cursor-agent',
-    name: 'Cursor Agent',
-    command: 'cursor-agent',
-    glyph: 'U',
-    description: 'Cursor Agent CLI',
-    background: '#2d3748',
-    foreground: '#cbd5ff',
+    id: 'pi',
+    name: 'Pi',
+    command: 'pi',
+    glyph: 'P',
+    description: 'Pi coding agent CLI',
+    background: '#23364a',
+    foreground: '#9ed3ff',
   },
 ];
 
@@ -197,6 +143,8 @@ export function resumeCommandForProfile(
       return `claude --resume ${conversationId}\r`;
     case 'codex':
       return `codex resume ${conversationId}\r`;
+    case 'codebuddy':
+      return `codebuddy --resume ${conversationId}\r`;
     case 'opencode':
       return `opencode --session ${conversationId}\r`;
   }

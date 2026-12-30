@@ -1,8 +1,8 @@
 # 跨平台本机多终端客户端开发计划
 
-版本：1.12  
+版本：1.13
 基于设计：`multi-terminal-client-production-design.md` 2.9  
-日期：2026-12-28  
+日期：2026-12-29
 首要平台：Windows 10 1903+ x64、macOS 12+ Apple Silicon arm64  
 修订：1.2（2026-12-25）同步设计 1.9：取消产品级 4 会话上限，4/9 仅作为验证负载；Windows 10 最低基线调整为 1903+，不再要求 1809 验收。  
 修订：1.3（2026-12-25）同步设计 2.0：P2 布局树、无重建分屏渲染、TerminalRegistry、xterm 生命周期、设置/诊断和配置备份恢复已落地；Q-03 进入“已实现，待首要平台烟雾验收”。
@@ -15,6 +15,7 @@
 修订：1.10（2026-12-28）同步设计 2.7：真正退出改为只刷写配置并 detach，本地持久 `terminal-host` 与运行中的 PTY 保持存活；重开应用按稳定 `sessionKey`（`tab.id`）attach 原会话并通过 snapshot 恢复真实终端画面，未命中才新建 PTY；每个 Tab 自带重启/关闭按钮，通用 `TerminalPane` unmount 不再 kill 会话；同 `sessionKey` 并发创建去重、snapshot 前 flush 输出合批，并补齐自动化测试。  
 修订：1.11（2026-12-28）同步设计 2.8：修复快照回放重放历史终端查询导致 xterm 自动应答写回 PTY、被 Codex 等 TUI 当作用户输入的问题；attach 首帧与断流恢复在 xterm 解析快照期间关闭输入转发，写回调完成后再恢复，并补齐回归测试。  
 修订：1.12（2026-12-28）同步设计 2.9：新增 CLI 系统通知（OSC 7501/OSC 9/OSC 777/BEL、设置项 `systemNotifications`、实时输出过滤、去重与权限处理）；新增 Windows NSIS 安装/卸载前进程清理钩子，解决重装时 `node.exe`/node-pty/ConPTY 文件被占用的问题；32 位 NSIS 通过 `Sysnative` 调用 64 位 PowerShell；补齐自动化测试并重新构建安装包。  
+修订：1.13（2026-12-29）：本机 CLI 历史增加 CodeBuddy CLI，只读扫描 `CODEBUDDY_HOME`/`~/.codebuddy/projects` JSONL 元数据并按工作区目录匹配，点击后使用 `codebuddy --resume` 恢复；不开放永久删除。
 
 > 当前实施状态（2026-12-28）：P0（Windows x64 19045）与 P1 的核心能力已通过自动化验证；P2 已完成工作区、全局会话区、Tab、拖拽分屏、空快照零终端启动、本机 CLI 发现（含 Qoder `qodercn`）、左侧 CLI 历史会话管理、系统托盘关闭隐藏/显示/真正退出、单实例唤醒、持久 host 重连、退出后真实会话恢复、Tab 内重启/关闭按钮、快照回放输入闸门、CLI 系统通知和本地 NSIS 产物构建。1.12 的 OSC 7501/9/777/BEL 通知解析、`TerminalRegistry` 实时输出转发、通知去重与权限处理、NSIS 安装/卸载前进程清理钩子及对应自动化测试已落地：terminal-host 31 项、前端 79 项、Rust 24 项通过；`cargo check`、前端生产构建和 NSIS 安装包构建通过；32 位 NSIS 钩子真实进程烟雾通过（安装目录内 64 位 Node 被关闭，目录外 Node 不受影响）。托盘图标/菜单、关闭隐藏、退出后真实会话恢复、单实例唤醒、安装包原生鼠标/目录选择/IME、无边框拖拽、Windows 系统通知与完整安装包运行中重装/卸载、macOS Apple Silicon 仍需人工烟雾验收；P3/P4 尚未开始。
 
@@ -29,7 +30,7 @@
 - 首次启动或上次退出时为空快照不打开终端；真正退出后重新启动先恢复全局布局并按 `sessionKey` 重连原终端会话，未命中时再创建新 PTY；
 - 关闭主窗口/Alt+F4 默认隐藏到系统托盘而不退出，后台终端继续运行；托盘可显示/退出；隐藏期间重复启动只唤醒已有实例；
 - 支持按固定目录白名单只读发现本机已安装的 OpenCode 等 CLI，并从工作区菜单和空状态页新建对应终端；不执行扫描到的未知命令；
-- 左侧工作区下方按当前目录管理本机 Claude/Codex/OpenCode 历史会话；点击后在右侧激活已有 Tab 或新建终端，通过原生 CLI resume 命令继续对话，不保存或渲染对话正文；
+- 左侧工作区下方按当前目录管理本机 Claude/Codex/CodeBuddy/OpenCode 历史会话；点击后在右侧激活已有 Tab 或新建终端，通过原生 CLI resume 命令继续对话，不保存或渲染对话正文；
 - CLI 需要授权、回答、任务完成、出错或显式提醒时，在设置允许且窗口未激活或来源 Tab 不在前台时调用操作系统通知；
 - 托盘退出与系统退出必须有界完成，配置刷写不能阻止退出；关闭主窗口只隐藏不退出；真正退出只 detach，不杀 host/PTY；关闭 Tab 或重启 Tab 才回收对应会话；Tab 拖拽分屏在 Windows WebView2、macOS 和 Linux 均使用同一套 HTML5 拖拽逻辑；
 - 关闭单个 Tab 后不遗留对应 shell 子进程；隐藏到托盘和真正退出 UI 期间终端继续存活；无客户端且无活跃会话时 host 自行退出；
@@ -205,12 +206,12 @@ Windows ARM64、macOS x64/Rosetta 和 Linux 作为扩展平台，在首要平台
 ### 6.5 CLI 历史会话管理
 
 - 新增 `conversations.json` v1，只保存 `provider/externalId/alias/pinned/hidden/lastOpenedAt`；纳入 300 ms 防抖保存、`.bak` 恢复和隐藏/退出前强制刷写；不保存消息正文、环境变量或认证信息。
-- Rust 新增 `list_cli_sessions(workspace_directory)`：Claude 扫描 `CLAUDE_CONFIG_DIR`/`~/.claude/projects` 顶层 JSONL 元数据；Codex 关联 `session_index.jsonl` 与 rollout `session_meta` 并过滤非 `user` 子会话；OpenCode 仅在发现可执行文件时运行固定 `session list --max-count 200 --format json`，失败不影响其他 Provider。
+- Rust 新增 `list_cli_sessions(workspace_directory)`：Claude 扫描 `CLAUDE_CONFIG_DIR`/`~/.claude/projects` 顶层 JSONL 元数据；CodeBuddy 扫描 `CODEBUDDY_HOME`/`~/.codebuddy/projects` JSONL 元数据；Codex 关联 `session_index.jsonl` 与 rollout `session_meta` 并过滤非 `user` 子会话；OpenCode 仅在发现可执行文件时运行固定 `session list --max-count 200 --format json`，失败不影响其他 Provider。
 - 路径按 canonicalize 后规范化精确匹配；Windows 大小写不敏感。读取设头/尾和文件数上限，跳过损坏行；所有外部 ID 使用安全字符校验。
-- 新增 `TerminalTab.cliConversationId`，与运行期 PTY `sessionId` 严格分离；布局解析/克隆/快照恢复保留安全 ID，非法值清空。恢复后发送固定安全命令：Claude `--resume`、Codex `resume`、OpenCode `--session`；重启 Tab 仍恢复同一 CLI 对话。
+- 新增 `TerminalTab.cliConversationId`，与运行期 PTY `sessionId` 严格分离；布局解析/克隆/快照恢复保留安全 ID，非法值清空。恢复后发送固定安全命令：Claude `--resume`、CodeBuddy `--resume`、Codex `resume`、OpenCode `--session`；重启 Tab 仍恢复同一 CLI 对话。
 - 左侧新增“历史会话”区域：按活动工作区刷新，支持搜索、显示已隐藏、手动刷新、别名、置顶、隐藏、打开并继续对话；工作区切换/目录修改/窗口聚焦/CLI 退出后刷新，并用请求序号防止旧响应覆盖。
 - 点击会话时先匹配 `profile + cliConversationId`：已有 Tab 则激活所在面板，未打开则在当前工作区目录新建 PTY 并恢复。不得把会话标题、别名或正文拼入 shell 命令。
-- 默认清理操作为隐藏；永久删除仅在 Codex/OpenCode 提供官方命令时开放（`codex delete --force <uuid>`、`opencode session delete <id>`），需二次确认且目标已打开时拒绝执行；Claude 在 UI 与后端均返回不支持/不开放。
+- 默认清理操作为隐藏；永久删除仅在 Codex/OpenCode 提供官方命令时开放（`codex delete --force <uuid>`、`opencode session delete <id>`），需二次确认且目标已打开时拒绝执行；Claude Code 与 CodeBuddy 在 UI 与后端均不开放删除。
 - Windows 上对 `.cmd/.bat/.ps1` 的 CLI 调用统一通过非交互 PowerShell 固定参数执行并启用 `CREATE_NO_WINDOW`；使用全程固定参数与单引号转义，不构造用户可变命令。
 
 ### 6.6 CLI 系统通知

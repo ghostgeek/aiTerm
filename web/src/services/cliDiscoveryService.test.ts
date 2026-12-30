@@ -20,6 +20,7 @@ describe('CLI discovery service', () => {
       { command: 'qodercn', path: 'C:\\Tools\\qodercn.exe' },
       { command: 'codebuddy', path: 'C:\\Tools\\codebuddy.cmd' },
       { command: 'trae', path: null },
+      { command: 'pi', path: 'C:\\Tools\\pi.exe' },
       { command: 'claude', path: null },
     ]);
 
@@ -47,11 +48,12 @@ describe('CLI discovery service', () => {
       command: 'trae',
       path: null,
     });
-    expect(tools.find((tool) => tool.id === 'claude')).toMatchObject({
-      available: false,
-      path: null,
+    expect(tools.find((tool) => tool.id === 'pi')).toMatchObject({
+      available: true,
+      command: 'pi',
+      path: 'C:\\Tools\\pi.exe',
     });
-    expect(tools.find((tool) => tool.id === 'gemini')).toMatchObject({
+    expect(tools.find((tool) => tool.id === 'claude')).toMatchObject({
       available: false,
       path: null,
     });

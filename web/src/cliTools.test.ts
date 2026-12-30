@@ -19,35 +19,47 @@ describe('CLI terminal profiles', () => {
     expect(isSupportedProfile('qoder')).toBe(true);
     expect(isSupportedProfile('codebuddy')).toBe(true);
     expect(isSupportedProfile('trae')).toBe(true);
-    expect(isSupportedProfile('cursor-agent')).toBe(true);
+    expect(isSupportedProfile('pi')).toBe(true);
+    expect(isSupportedProfile('aider')).toBe(false);
+    expect(isSupportedProfile('goose')).toBe(false);
+    expect(isSupportedProfile('amp')).toBe(false);
+    expect(isSupportedProfile('cursor-agent')).toBe(false);
+    expect(isSupportedProfile('crush')).toBe(false);
+    expect(isSupportedProfile('qwen')).toBe(false);
+    expect(isSupportedProfile('gemini')).toBe(false);
     expect(isSupportedProfile('not-a-cli')).toBe(false);
     expect(isSupportedProfile('opencode /c whoami')).toBe(false);
     expect(launchCommandForProfile('opencode')).toBe('opencode\r');
     expect(launchCommandForProfile('qoder')).toBe('qodercn\r');
     expect(launchCommandForProfile('codebuddy')).toBe('codebuddy\r');
     expect(launchCommandForProfile('trae')).toBe('trae\r');
+    expect(launchCommandForProfile('pi')).toBe('pi\r');
     expect(launchCommandForProfile('shell')).toBeNull();
     expect(profileDisplayName('opencode')).toBe('OpenCode');
     expect(profileDisplayName('qoder')).toBe('Qoder');
     expect(profileDisplayName('claude')).toBe('Claude Code');
     expect(profileDisplayName('codebuddy')).toBe('CodeBuddy CLI');
     expect(profileDisplayName('trae')).toBe('Trae CLI');
+    expect(profileDisplayName('pi')).toBe('Pi');
   });
 
   it('builds resume commands only from safe provider ids', () => {
     expect(isCliConversationProvider('claude')).toBe(true);
+    expect(isCliConversationProvider('codebuddy')).toBe(true);
     expect(isCliConversationProvider('gemini')).toBe(false);
     expect(isSafeCliConversationId('01a2abfa-f51a-7b40-ba83-8fcb7f3da486')).toBe(true);
     expect(isSafeCliConversationId('ses_abc123')).toBe(true);
     expect(isSafeCliConversationId('../session')).toBe(false);
     expect(resumeCommandForProfile('claude', 'session-1')).toBe('claude --resume session-1\r');
     expect(resumeCommandForProfile('codex', 'session-1')).toBe('codex resume session-1\r');
+    expect(resumeCommandForProfile('codebuddy', 'session-1')).toBe('codebuddy --resume session-1\r');
     expect(resumeCommandForProfile('opencode', 'ses_abc123')).toBe('opencode --session ses_abc123\r');
     expect(resumeCommandForProfile('claude', 'session 1')).toBeNull();
     expect(resumeCommandForProfile('gemini', 'session-1')).toBeNull();
     expect(providerSupportsNativeDelete('codex')).toBe(true);
     expect(providerSupportsNativeDelete('opencode')).toBe(true);
     expect(providerSupportsNativeDelete('claude')).toBe(false);
+    expect(providerSupportsNativeDelete('codebuddy')).toBe(false);
   });
 
   it('shows always-offered and detected CLI tools only', () => {
