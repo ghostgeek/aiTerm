@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cat \"$LOCALAPPDATA/Author Software/nvm/installs/v24.22.3/qodercn.cmd\" 2>/dev/null; echo \"---\"; cat \"$LOCALAPPDATA/Author Software/nvm/installs/v24.22.3/qodercn\" 2>/dev/null | head -40; echo \"---\"; ls -la \"$LOCALAPPDATA/Author Software/nvm/installs/v24.22.3/node_modules\" 2>/dev/null | grep -i qoder)"
+    ]
+  }
+}
